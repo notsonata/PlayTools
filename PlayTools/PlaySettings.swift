@@ -100,6 +100,9 @@ let settings = PlaySettings.shared
 
     @objc lazy var disableBuiltinMouse = settingsData.disableBuiltinMouse
 
+    /// Key that shows the pointer while held: command, control, shift or off
+    @objc lazy var cursorPeekKey = (settingsData.cursorPeekKey ?? "command") as NSString
+
     @objc lazy var blockSleepSpamming = settingsData.blockSleepSpamming
 
     @objc lazy var ignoreUnityKeyboardInitializationError = settingsData.ignoreUnityKeyboardInitializationError
@@ -133,6 +136,8 @@ struct AppSettingsData: Codable {
     var checkMicPermissionSync = false
     var limitMotionUpdateFrequency = false
     var disableBuiltinMouse = false
+    // Optional so settings written by an older PlayCover, without this key, still load
+    var cursorPeekKey: String?
     var resizableAspectRatioType = 0
     var resizableAspectRatioWidth = 0
     var resizableAspectRatioHeight = 0

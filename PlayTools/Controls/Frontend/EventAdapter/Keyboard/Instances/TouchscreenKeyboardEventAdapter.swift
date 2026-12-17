@@ -18,6 +18,8 @@ public class TouchscreenKeyboardEventAdapter: KeyboardEventAdapter {
             return true
         }
 
+        CursorPeek.shared.handleKey(keycode: keycode, pressed: pressed)
+
         var name = KeyCodeNames.virtualCodes[keycode] ?? "Btn"
 
         if keycode == 59 || keycode == 62 {

@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		1CAFBF5F7252705C9B0E8C02 /* CursorPeek.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07AB0C1453483F13B414C2E9 /* CursorPeek.swift */; };
 		E234D98CEE5E7AE3636EE3AB /* EditorPanelContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7AC8695526930B4D115B9C8 /* EditorPanelContainer.swift */; };
 		FCC33C5C3CB91A9A287DDDE3 /* EditorPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E45033199FD1A96AB795EE3D /* EditorPanel.swift */; };
 		BB45078F4A0C05DA1AE36C22 /* ButtonBehaviorActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52CCD5FA31FE764249DFD720 /* ButtonBehaviorActions.swift */; };
@@ -109,6 +110,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		07AB0C1453483F13B414C2E9 /* CursorPeek.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorPeek.swift; sourceTree = "<group>"; };
 		E7AC8695526930B4D115B9C8 /* EditorPanelContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPanelContainer.swift; sourceTree = "<group>"; };
 		E45033199FD1A96AB795EE3D /* EditorPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPanel.swift; sourceTree = "<group>"; };
 		52CCD5FA31FE764249DFD720 /* ButtonBehaviorActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ButtonBehaviorActions.swift; sourceTree = "<group>"; };
@@ -395,6 +397,7 @@
 			children = (
 				9562D14F2AB4849C002C329D /* EventAdapter */,
 				9562D1782AB64458002C329D /* ModeAutomaton.swift */,
+				07AB0C1453483F13B414C2E9 /* CursorPeek.swift */,
 				AA719756287A480C00623C15 /* ControlMode.swift */,
 			);
 			path = Frontend;
@@ -752,6 +755,7 @@
 				9562D1602AB4FD46002C329D /* TransparentControllerEventAdapter.swift in Sources */,
 				B46C02C72C634AB5007637AB /* BatteryLevel.m in Sources */,
 				9562D1792AB64458002C329D /* ModeAutomaton.swift in Sources */,
+				1CAFBF5F7252705C9B0E8C02 /* CursorPeek.swift in Sources */,
 				AA71970D287A44D200623C15 /* PlaySettings.swift in Sources */,
 				95D474FB2C0BA77B0072797F /* JoystickElement.swift in Sources */,
 				AA719759287A480D00623C15 /* PlayAction.swift in Sources */,
