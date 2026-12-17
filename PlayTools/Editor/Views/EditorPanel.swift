@@ -9,6 +9,8 @@
 // swiftlint:disable file_length
 import SwiftUI
 
+// PlayTools has its own `Button` (a keymap element), so SwiftUI's is always written in full here
+
 /// What the panel shows about the selected element
 struct EditorSelection: Equatable {
     enum Kind {
@@ -66,27 +68,27 @@ struct EditorToolbar: View {
 
             Spacer()
 
-            Button {
+            SwiftUI.Button {
                 editor.undo()
             } label: {
                 Label(text("editor.undo", "Undo"), systemImage: "arrow.uturn.backward")
             }
             .disabled(!state.canUndo)
 
-            Button {
+            SwiftUI.Button {
                 editor.setInspectorVisible(!state.inspectorVisible)
             } label: {
                 Image(systemName: "sidebar.right")
             }
             .help(text("editor.togglePanel", "Show or hide the side panel"))
 
-            Button(role: .destructive) {
+            SwiftUI.Button(role: .destructive) {
                 editor.discardAndClose()
             } label: {
                 Text(text("editor.discard", "Discard"))
             }
 
-            Button {
+            SwiftUI.Button {
                 editor.saveAndClose()
             } label: {
                 Text(text("editor.done", "Done"))
@@ -100,7 +102,7 @@ struct EditorToolbar: View {
     }
 
     private func addButton(_ title: String, _ icon: String, _ kind: EditorAddKind) -> some View {
-        Button {
+        SwiftUI.Button {
             editor.add(kind)
         } label: {
             Label(title, systemImage: icon)
@@ -110,7 +112,7 @@ struct EditorToolbar: View {
     private var keymapMenu: some View {
         Menu {
             ForEach(state.keymapNames, id: \.self) { name in
-                Button {
+                SwiftUI.Button {
                     editor.selectKeymap(name)
                 } label: {
                     if name == state.currentKeymap {
@@ -121,20 +123,20 @@ struct EditorToolbar: View {
                 }
             }
             Divider()
-            Button(text("editor.keymap.new", "New Empty Keymap…")) {
+            SwiftUI.Button(text("editor.keymap.new", "New Empty Keymap…")) {
                 editor.promptNewKeymap(copyingCurrent: false)
             }
-            Button(String(format: text("editor.keymap.duplicate", "Duplicate “%@”…"), state.currentKeymap)) {
+            SwiftUI.Button(String(format: text("editor.keymap.duplicate", "Duplicate “%@”…"), state.currentKeymap)) {
                 editor.promptNewKeymap(copyingCurrent: true)
             }
-            Button(String(format: text("editor.keymap.rename", "Rename “%@”…"), state.currentKeymap)) {
+            SwiftUI.Button(String(format: text("editor.keymap.rename", "Rename “%@”…"), state.currentKeymap)) {
                 editor.promptRenameKeymap()
             }
-            Button(text("editor.keymap.launch", "Use This Keymap When the Game Starts")) {
+            SwiftUI.Button(text("editor.keymap.launch", "Use This Keymap When the Game Starts")) {
                 editor.makeCurrentKeymapLaunchDefault()
             }
             .disabled(state.currentKeymap == state.launchKeymap)
-            Button(role: .destructive) {
+            SwiftUI.Button(role: .destructive) {
                 editor.deleteCurrentKeymap()
             } label: {
                 Text(String(format: text("editor.keymap.delete", "Delete “%@”"), state.currentKeymap))
@@ -193,12 +195,12 @@ struct EditorInspector: View {
                 if state.recording == target {
                     Text(text("editor.panel.pressKey", "Press a key…"))
                         .foregroundColor(.accentColor)
-                    Button(text("editor.cancel", "Cancel")) { editor.stopRecording() }
+                    SwiftUI.Button(text("editor.cancel", "Cancel")) { editor.stopRecording() }
                 } else {
                     KeyBadge(name: key ?? text("editor.panel.none", "None"), dimmed: key == nil)
-                    Button(text("editor.panel.record", "Record")) { editor.startRecording(target) }
+                    SwiftUI.Button(text("editor.panel.record", "Record")) { editor.startRecording(target) }
                     if key != nil {
-                        Button {
+                        SwiftUI.Button {
                             editor.clearBinding(target)
                         } label: {
                             Image(systemName: "xmark")
@@ -262,7 +264,7 @@ private struct SelectionSection: View {
 
             sizeSlider
 
-            Button(role: .destructive) {
+            SwiftUI.Button(role: .destructive) {
                 editor.deleteSelected()
             } label: {
                 Label(text("editor.delete", "Delete"), systemImage: "trash")
@@ -412,7 +414,7 @@ private struct DirectionPicker: View {
                 HStack(spacing: 4) {
                     ForEach(0..<3, id: \.self) { column in
                         if let direction = layout[row][column] {
-                            Button {
+                            SwiftUI.Button {
                                 editor.setSwipeDirection(direction)
                             } label: {
                                 Text(ButtonBehavior.arrows[direction])
