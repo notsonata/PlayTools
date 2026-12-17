@@ -36,6 +36,39 @@ extension UIApplication {
     }
 
     @objc
+    func cycleButtonBehavior(_ sender: AnyObject) {
+        guard let model = EditorController.shared.focusedControl as? ButtonModel else {
+            Toast.showHint(title: "Select a button first")
+            return
+        }
+        model.cycleBehavior()
+    }
+
+    @objc
+    func rotateSwipe(_ sender: AnyObject) {
+        guard let model = EditorController.shared.focusedControl as? ButtonModel else {
+            Toast.showHint(title: "Select a button first")
+            return
+        }
+        model.rotateSwipe()
+    }
+
+    @objc
+    func assignSwitchKey(_ sender: AnyObject) {
+        KeymapBindings.shared.beginCapture(.switchKey)
+    }
+
+    @objc
+    func assignHoldKey(_ sender: AnyObject) {
+        KeymapBindings.shared.beginCapture(.holdKey)
+    }
+
+    @objc
+    func clearKeymapKeys(_ sender: AnyObject) {
+        KeymapBindings.shared.clearKeys(for: keymap.currentKeymapName)
+    }
+
+    @objc
     func upscaleElement(_ sender: AnyObject) {
         EditorController.shared.focusedControl?.resize(down: false)
     }
@@ -148,7 +181,11 @@ var keymapping = [
     NSLocalizedString("menu.keymapping.previousKeymap", tableName: "Playtools",
                       value: "Previous Keymap", comment: ""),
     NSLocalizedString("menu.keymapping.nextKeymap", tableName: "Playtools",
-                      value: "Next Keymap", comment: "")
+                      value: "Next Keymap", comment: ""),
+    NSLocalizedString("menu.keymapping.cycleBehavior", tableName: "Playtools",
+                      value: "Change Button Behavior", comment: ""),
+    NSLocalizedString("menu.keymapping.rotateSwipe", tableName: "Playtools",
+                      value: "Turn Swipe Direction", comment: "")
   ]
 var iconsSelctor = [
     UIImage(systemName: "pencil"),
@@ -159,7 +196,9 @@ var iconsSelctor = [
     UIImage(systemName: "wrench.and.screwdriver"),
     UIImage(systemName: "pointer.arrow.slash"),
     UIImage(systemName: "arrow.down.square"),
-    UIImage(systemName: "arrow.up.square")
+    UIImage(systemName: "arrow.up.square"),
+    UIImage(systemName: "hand.tap"),
+    UIImage(systemName: "arrow.clockwise")
   ]
 var keymappingSelectors = [#selector(UIApplication.switchEditorMode(_:)),
                            #selector(UIApplication.removeElement(_:)),
@@ -169,7 +208,9 @@ var keymappingSelectors = [#selector(UIApplication.switchEditorMode(_:)),
                            #selector(UIApplication.toggleDebugOverlay(_:)),
                            #selector(UIApplication.hideCursor(_:)),
                            #selector(UIApplication.previousKeymap(_:)),
-                           #selector(UIApplication.nextKeymap(_:))
+                           #selector(UIApplication.nextKeymap(_:)),
+                           #selector(UIApplication.cycleButtonBehavior(_:)),
+                           #selector(UIApplication.rotateSwipe(_:))
     ]
 
 class MenuController {
@@ -229,6 +270,28 @@ class MenuController {
                                children: arrowKeyChildrenCommands)])
     }
 
+    /// Keys that switch to the current keymap, or hold it while pressed
+    class func keymapSwitchingMenu() -> UIMenu {
+        UIMenu(
+            title: NSLocalizedString("menu.keymapping.switching", tableName: "Playtools",
+                                     value: "Keymap Switching", comment: ""),
+            image: UIImage(systemName: "rectangle.2.swap"),
+            identifier: .keymapSwitchingMenu,
+            options: [],
+            children: [
+                UICommand(title: NSLocalizedString("menu.keymapping.assignSwitchKey", tableName: "Playtools",
+                                                   value: "Set Key That Switches to This Keymap…", comment: ""),
+                          action: #selector(UIApplication.assignSwitchKey(_:))),
+                UICommand(title: NSLocalizedString("menu.keymapping.assignHoldKey", tableName: "Playtools",
+                                                   value: "Set Key That Holds This Keymap…", comment: ""),
+                          action: #selector(UIApplication.assignHoldKey(_:))),
+                UICommand(title: NSLocalizedString("menu.keymapping.clearKeys", tableName: "Playtools",
+                                                   value: "Clear Keys for This Keymap", comment: ""),
+                          action: #selector(UIApplication.clearKeymapKeys(_:)))
+            ]
+        )
+    }
+
     class func keymappingMenu() -> UIMenu {
         let keyCommands = [
             "K",                            // Toggle keymap editor
@@ -238,7 +301,9 @@ class MenuController {
             "D",                            // Toggle debug overlay
             ".",                            // Hide cursor until move
             "[",                            // Previous keymap
-            "]"                             // Next keymap
+            "]",                            // Next keymap
+            "B",                            // Change button behavior
+            "J"                             // Turn swipe direction
         ]
         let arrowKeyChildrenCommands = zip(zip(keyCommands, keymapping), iconsSelctor).map { (arg0, image) in
             let (command, btn) = arg0
@@ -276,7 +341,7 @@ class MenuController {
             title: "", image: nil,
             identifier: .keymappingOptionsMenu,
             options: .displayInline,
-            children: arrowKeyChildrenCommands + [rotationMenu]
+            children: arrowKeyChildrenCommands + [rotationMenu, keymapSwitchingMenu()]
         )
 
         return UIMenu(title: NSLocalizedString("menu.keymapping", tableName: "Playtools",
@@ -293,4 +358,5 @@ extension UIMenu.Identifier {
     static var debuggingMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.debug") }
     static var debuggingOptionsMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.debugging") }
     static var rotationOptionsMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.rotation") }
+    static var keymapSwitchingMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.switching") }
 }

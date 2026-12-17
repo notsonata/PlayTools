@@ -18,6 +18,51 @@ struct Button: BaseElement {
     var keyCode: Int
     var keyName: String
     var transform: KeyModelTransform
+    /// What a press does. Missing means hold, which is how every keymap before this worked.
+    var behavior: ButtonBehavior?
+}
+
+struct ButtonBehavior: Codable, Equatable {
+    enum Kind: String, Codable, CaseIterable {
+        /// Touch while the key is held
+        case hold
+        /// One quick tap per press, however long the key is held
+        case tap
+        /// Two quick taps per press
+        case doubleTap
+        /// First press touches, second press lets go
+        case toggle
+        /// Taps repeatedly while the key is held
+        case turbo
+        /// Swipes from the button in `direction`
+        case swipe
+
+        // A keymap from a newer version with an unknown kind still loads, as hold
+        init(from decoder: Decoder) throws {
+            let raw = try decoder.singleValueContainer().decode(String.self)
+            self = Kind(rawValue: raw) ?? .hold
+        }
+    }
+
+    static let arrows = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"]
+
+    var kind: Kind
+    /// Swipe direction in 45° steps clockwise from up: 0 up, 2 right, 4 down, 6 left
+    var direction: Int?
+
+    var swipeDirection: Int { ((direction ?? 0) % 8 + 8) % 8 }
+
+    /// Short label for the editor, after the key name
+    var label: String {
+        switch kind {
+        case .hold: return ""
+        case .tap: return "tap"
+        case .doubleTap: return "2×"
+        case .toggle: return "toggle"
+        case .turbo: return "turbo"
+        case .swipe: return ButtonBehavior.arrows[swipeDirection]
+        }
+    }
 }
 
 enum JoystickMode: Int, Codable {
