@@ -134,7 +134,7 @@ final class AutoSwitcher {
     private let queue = DispatchQueue(label: "playtools.autoswitch", qos: .utility)
     private var timer: Timer?
     private var busy = false
-    private var permissionAsked = false
+    private static let askedKey = "PlayTools.ScreenCaptureAsked"
 
     private var candidate: String?
     private var candidateCount = 0
@@ -150,6 +150,21 @@ final class AutoSwitcher {
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+        // Ask right after launch, never in the middle of playing
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            self.askForPermissionAtLaunch()
+        }
+    }
+
+    /// Asks the first time the game runs with keymapping, and again on later launches only if
+    /// this game has screen triggers that can't work without it
+    private func askForPermissionAtLaunch() {
+        guard let plugin = AKInterface.shared, !plugin.screenCaptureAllowed else { return }
+        let askedBefore = UserDefaults.standard.bool(forKey: AutoSwitcher.askedKey)
+        guard !askedBefore || !KeymapBindings.shared.allTriggers.isEmpty else { return }
+        UserDefaults.standard.set(true, forKey: AutoSwitcher.askedKey)
+        plugin.requestScreenCaptureAccess()
+        Toast.showHint(title: AutoSwitcher.permissionTitle, text: [AutoSwitcher.permissionText])
     }
 
     private func poll() {
@@ -160,14 +175,8 @@ final class AutoSwitcher {
         let triggers = KeymapBindings.shared.allTriggers.filter { keymap.hasKeymap(named: $0.keymap) }
         guard !triggers.isEmpty else { return }
 
-        guard plugin.screenCaptureAllowed else {
-            if !permissionAsked {
-                permissionAsked = true
-                plugin.requestScreenCaptureAccess()
-                Toast.showHint(title: AutoSwitcher.permissionTitle, text: [AutoSwitcher.permissionText])
-            }
-            return
-        }
+        // Without permission there's nothing to do. The request happens at launch, not here.
+        guard plugin.screenCaptureAllowed else { return }
 
         busy = true
         plugin.captureWindow(maxWidth: TriggerSampler.captureWidth) { image in

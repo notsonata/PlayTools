@@ -7,6 +7,7 @@
 
 import AppKit
 import CoreGraphics
+import ScreenCaptureKit
 import Foundation
 
 // Add a lightweight struct so we can decode only the flag we care about
@@ -148,6 +149,12 @@ class AKPlugin: NSObject, Plugin {
 
     func requestScreenCaptureAccess() {
         CGRequestScreenCaptureAccess()
+        // Newer macOS versions show the prompt when ScreenCaptureKit is first used, so use it once too
+        if #available(macOS 14.0, *) {
+            Task {
+                _ = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            }
+        }
     }
 
     // swiftlint:disable:next function_body_length cyclomatic_complexity
