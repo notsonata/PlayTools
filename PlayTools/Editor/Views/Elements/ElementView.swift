@@ -19,7 +19,7 @@ class Element: UIButton {
 
     private let caption = UILabel()
     private let dot = UIView()
-    private var focused = false
+    private var isSelectedElement = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -125,13 +125,13 @@ class Element: UIButton {
     }
 
     func focus(_ focus: Bool) {
-        focused = focus
+        isSelectedElement = focus
         applyBorder()
         setNeedsDisplay()
     }
 
     private func applyBorder() {
-        if focused {
+        if isSelectedElement {
             layer.borderWidth = 3
             layer.borderColor = UIColor.systemPink.cgColor
         } else if Element.labelMode && !isChild {
