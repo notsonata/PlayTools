@@ -1,8 +1,10 @@
+// swiftlint:disable file_length
 import GameController
 import SwiftUI
 
 let editor = EditorController.shared
 
+// swiftlint:disable:next type_body_length
 class EditorController {
 
     static let shared = EditorController()
@@ -15,6 +17,20 @@ class EditorController {
     weak var previousWindow: UIWindow?
     var controls: [ControlElement] = []
     var view: EditorView! {editorWindow?.rootViewController?.view as? EditorView}
+
+    /// What the toolbar and side panel show
+    let state = EditorState()
+    /// Where new elements go: the last empty spot clicked, or the middle of the screen
+    var insertionPoint: CGPoint?
+    /// True while a text field has focus, so typing goes to it instead of binding keys
+    var isTyping = false
+
+    private var undoStack: [KeymappingData] = []
+    private var discardOnClose = false
+    private var toolbarHost: UIViewController?
+    private var inspectorHost: UIViewController?
+    private static let toolbarHeight: CGFloat = 52
+    private static let inspectorWidth: CGFloat = 300
 
     private func initWindow() -> UIWindow {
         let window = UIWindow(windowScene: screen.windowScene!)
@@ -39,13 +55,36 @@ class EditorController {
             mod.focus(true)
             focusedControl = mod
         }
+        refreshState()
     }
+
+    /// Clicking an empty spot: nothing is selected, and new elements go there
+    public func clearFocus(at point: CGPoint) {
+        for cntrl in controls {
+            cntrl.focus(false)
+        }
+        focusedControl = nil
+        insertionPoint = point
+        refreshState()
+    }
+
+    // MARK: - Opening and closing
 
     public func switchMode() {
         lock.lock()
         if editorMode {
             EditorCircleMenu.shared.hide()
-            saveButtons()
+            let discarded = discardOnClose
+            discardOnClose = false
+            if discarded {
+                clearViews()
+            } else {
+                saveButtons()
+            }
+            removePanel()
+            state.recording = nil
+            isTyping = false
+            undoStack = []
             editorWindow?.isHidden = true
             editorWindow?.windowScene = nil
             editorWindow?.rootViewController = nil
@@ -53,40 +92,164 @@ class EditorController {
             editorWindow = nil
             previousWindow?.makeKeyAndVisible()
             focusedControl = nil
-            Toast.showHint(title: NSLocalizedString("hint.keymapSaved",
-                                                    tableName: "Playtools", value: "Keymap Saved", comment: ""))
+            Toast.showHint(title: discarded
+                ? NSLocalizedString("hint.keymapDiscarded", tableName: "Playtools",
+                                    value: "Changes Discarded", comment: "")
+                : NSLocalizedString("hint.keymapSaved", tableName: "Playtools",
+                                    value: "Keymap Saved", comment: ""))
         } else {
             previousWindow = screen.keyWindow
             editorWindow = initWindow()
             editorWindow?.makeKeyAndVisible()
             showButtons()
-            Toast.showHint(title: NSLocalizedString("hint.keymappingEditor.title",
-                                                    tableName: "Playtools", value: "Keymapping Editor", comment: ""),
-                           text: [NSLocalizedString("hint.keymappingEditor.content",
-                                                    tableName: "Playtools",
-                                value: "Click a button to edit its position or key bind\n"
-                                        + "Click an empty area to open input menu", comment: "")],
-                           notification: NSNotification.Name.playtoolsCursorWillHide)
+            installPanel()
+            focusedControl = nil
+            insertionPoint = nil
+            undoStack = []
+            refreshState()
         }
-//        Toast.showOver(msg: "\(UIApplication.shared.windows.count)")
         lock.unlock()
     }
 
     var editorMode: Bool { !(editorWindow?.isHidden ?? true)}
 
-    public func setKey(_ code: Int) {
-        if editorMode {
-            focusedControl?.setKey(code: code)
+    public func saveAndClose() {
+        ModeAutomaton.onCmdK()
+    }
+
+    public func discardAndClose() {
+        discardOnClose = true
+        ModeAutomaton.onCmdK()
+    }
+
+    private func installPanel() {
+        guard let window = editorWindow else { return }
+        let bounds = window.bounds
+
+        let toolbar = UIHostingController(rootView: EditorToolbar(state: state))
+        toolbar.view.backgroundColor = .clear
+        toolbar.view.frame = CGRect(x: 0, y: 0, width: bounds.width, height: EditorController.toolbarHeight)
+        toolbar.view.autoresizingMask = [.flexibleWidth, .flexibleBottomMargin]
+        window.addSubview(toolbar.view)
+        toolbarHost = toolbar
+
+        let inspector = UIHostingController(rootView: EditorInspector(state: state))
+        inspector.view.backgroundColor = .clear
+        inspector.view.frame = CGRect(x: bounds.width - EditorController.inspectorWidth,
+                                      y: EditorController.toolbarHeight,
+                                      width: EditorController.inspectorWidth,
+                                      height: bounds.height - EditorController.toolbarHeight)
+        inspector.view.autoresizingMask = [.flexibleLeftMargin, .flexibleHeight]
+        inspector.view.isHidden = !state.inspectorVisible
+        window.addSubview(inspector.view)
+        inspectorHost = inspector
+    }
+
+    private func removePanel() {
+        toolbarHost?.view.removeFromSuperview()
+        inspectorHost?.view.removeFromSuperview()
+        toolbarHost = nil
+        inspectorHost = nil
+    }
+
+    public func setInspectorVisible(_ visible: Bool) {
+        state.inspectorVisible = visible
+        inspectorHost?.view.isHidden = !visible
+    }
+
+    // MARK: - Panel state
+
+    func refreshState() {
+        let name = keymap.currentKeymapName
+        state.keymapNames = keymap.keymapNames
+        state.currentKeymap = name
+        state.launchKeymap = keymap.launchKeymapName
+        state.switchKey = KeymapBindings.shared.switchKey(for: name)
+        state.holdKey = KeymapBindings.shared.holdKey(for: name)
+        state.canUndo = !undoStack.isEmpty
+        state.selection = selectionInfo()
+    }
+
+    private func selectionInfo() -> EditorSelection? {
+        var control = focusedControl
+        var focusedDirection: Int?
+        // A joystick direction or a drag button's key is a child: describe its parent
+        if let child = control as? ChildButtonModel {
+            if let stick = child.parent.button.model as? JoystickModel {
+                focusedDirection = stick.joystickButtons.firstIndex { $0 === child }
+            }
+            control = child.parent.button.model
+        }
+        guard let control = control else { return nil }
+
+        switch control {
+        case let model as ButtonModel:
+            return EditorSelection(kind: .button, keyName: model.data.keyName,
+                                   behavior: model.data.behavior, size: model.data.transform.size)
+        case let model as JoystickModel:
+            return EditorSelection(kind: .joystick, keyName: model.data.keyName,
+                                   size: model.data.transform.size, joystickMode: model.data.mode ?? .FIXED,
+                                   joystickKeys: model.joystickButtons.map { $0.data.keyName },
+                                   focusedDirection: focusedDirection)
+        case let model as DraggableButtonModel:
+            return EditorSelection(kind: .dragButton, keyName: model.data.keyName,
+                                   dragKey: model.childButton?.data.keyName, size: model.data.transform.size)
+        case let model as MouseAreaModel:
+            return EditorSelection(kind: .camera, keyName: model.data.keyName, size: model.data.transform.size)
+        default:
+            return nil
         }
     }
 
+    // MARK: - Undo
+
+    /// Saves the current layout so the next change can be undone
+    func recordUndo() {
+        undoStack.append(currentData())
+        if undoStack.count > 50 {
+            undoStack.removeFirst()
+        }
+        state.canUndo = true
+    }
+
+    func undo() {
+        guard let previous = undoStack.popLast() else { return }
+        clearViews()
+        showButtons(previous)
+        focusedControl = nil
+        for cntrl in controls {
+            cntrl.focus(false)
+        }
+        refreshState()
+    }
+
+    // MARK: - Editing the selection
+
+    public func setKey(_ code: Int) {
+        guard editorMode else { return }
+        if let target = state.recording {
+            finishRecording(target, key: KeyCodeNames.keyCodes[code] ?? "Btn")
+            return
+        }
+        guard focusedControl != nil else { return }
+        recordUndo()
+        focusedControl?.setKey(code: code)
+        refreshState()
+    }
+
     public func setKey(_ name: String) {
-        if editorMode {
-            if name != "Mouse" || focusedControl is MouseAreaModel
-                || focusedControl is JoystickModel
-                || focusedControl is DraggableButtonModel {
-                focusedControl?.setKey(name: name)
-            }
+        guard editorMode else { return }
+        if let target = state.recording {
+            finishRecording(target, key: name)
+            return
+        }
+        if name != "Mouse" || focusedControl is MouseAreaModel
+            || focusedControl is JoystickModel
+            || focusedControl is DraggableButtonModel {
+            guard focusedControl != nil else { return }
+            recordUndo()
+            focusedControl?.setKey(name: name)
+            refreshState()
         }
     }
 
@@ -95,46 +258,97 @@ class EditorController {
         focusedControl?.remove()
     }
 
-    func showButtons() {
-        for button in keymap.currentKeymap.draggableButtonModels {
-            let ctrl = DraggableButtonModel(data: button)
-            addControlToView(control: ctrl)
+    func deleteSelected() {
+        guard focusedControl != nil else { return }
+        recordUndo()
+        // Deleting a joystick direction or drag key deletes the whole element
+        if let child = focusedControl as? ChildButtonModel, let parent = child.parent.button.model {
+            focusedControl = parent
         }
-        for joystick in keymap.currentKeymap.joystickModel {
-            let ctrl = JoystickModel(data: joystick)
-            addControlToView(control: ctrl)
-        }
-        for mouse in keymap.currentKeymap.mouseAreaModel {
-            let ctrl =
-                MouseAreaModel(data: mouse)
-            addControlToView(control: ctrl)
-        }
-        for button in keymap.currentKeymap.buttonModels {
-            let ctrl = ButtonModel(data: button)
-            addControlToView(control: ctrl)
-        }
+        removeControl()
+        focusedControl = nil
+        refreshState()
     }
 
-    func saveButtons() {
-        var keymapData = KeymappingData(bundleIdentifier: keymap.bundleIdentifier)
-        controls.forEach {
-            switch $0 {
-            case let model as JoystickModel:
-                keymapData.joystickModel.append(model.save())
-            // subclasses must be checked first
-            case let model as DraggableButtonModel:
-                keymapData.draggableButtonModels.append(model.save())
-            case let model as MouseAreaModel:
-                keymapData.mouseAreaModel.append(model.save())
-            case let model as ButtonModel:
-                keymapData.buttonModels.append(model.save())
-            default:
-                break
-            }
+    func resizeSelected(down: Bool) {
+        guard focusedControl != nil else { return }
+        recordUndo()
+        focusedControl?.resize(down: down)
+        refreshState()
+    }
+
+    func setSize(_ size: CGFloat) {
+        focusedControl?.setSize(size)
+        refreshState()
+    }
+
+    func setBehavior(_ kind: ButtonBehavior.Kind) {
+        guard let model = focusedControl as? ButtonModel else { return }
+        recordUndo()
+        model.setBehavior(kind == .hold ? nil : ButtonBehavior(kind: kind, direction: model.data.behavior?.direction))
+        refreshState()
+    }
+
+    func cycleBehavior() {
+        guard let model = focusedControl as? ButtonModel else {
+            Toast.showHint(title: "Select a button first")
+            return
         }
-        keymap.currentKeymap = keymapData
-        controls = []
-        view.subviews.forEach { $0.removeFromSuperview() }
+        recordUndo()
+        model.cycleBehavior()
+        refreshState()
+    }
+
+    func setSwipeDirection(_ direction: Int) {
+        guard let model = focusedControl as? ButtonModel else { return }
+        recordUndo()
+        model.setBehavior(ButtonBehavior(kind: .swipe, direction: direction))
+        refreshState()
+    }
+
+    func rotateSwipe() {
+        guard let model = focusedControl as? ButtonModel else {
+            Toast.showHint(title: "Select a button first")
+            return
+        }
+        recordUndo()
+        model.rotateSwipe()
+        refreshState()
+    }
+
+    func setJoystickMode(_ mode: JoystickMode) {
+        var control = focusedControl
+        if let child = control as? ChildButtonModel {
+            control = child.parent.button.model
+        }
+        guard let stick = control as? JoystickModel else { return }
+        recordUndo()
+        stick.setJoystickMode(mode: mode)
+        refreshState()
+    }
+
+    // MARK: - Adding elements
+
+    func add(_ kind: EditorAddKind) {
+        guard editorMode else { return }
+        recordUndo()
+        let point = insertionPoint ?? CGPoint(x: screen.width / 2, y: screen.height / 2)
+        switch kind {
+        case .button:
+            addLMB(point)
+        case .swipe:
+            addLMB(point)
+            (focusedControl as? ButtonModel)?.setBehavior(ButtonBehavior(kind: .swipe, direction: 0))
+        case .joystick:
+            addJoystick(point)
+        case .camera:
+            addMouseArea(point)
+        case .dragButton:
+            addDraggableButton(point, GCKeyCode.keyQ.rawValue)
+        }
+        refreshState()
+        Toast.showHint(title: NSLocalizedString("hint.pressKeyToBind", tableName: "Playtools",
+                                                value: "Press a key to bind it", comment: ""))
     }
 
     public func addJoystick(_ center: CGPoint) {
@@ -216,7 +430,176 @@ class EditorController {
         }
     }
 
+    // MARK: - Showing and saving elements
+
+    func showButtons(_ data: KeymappingData = keymap.currentKeymap) {
+        for button in data.draggableButtonModels {
+            let ctrl = DraggableButtonModel(data: button)
+            addControlToView(control: ctrl)
+        }
+        for joystick in data.joystickModel {
+            let ctrl = JoystickModel(data: joystick)
+            addControlToView(control: ctrl)
+        }
+        for mouse in data.mouseAreaModel {
+            let ctrl =
+                MouseAreaModel(data: mouse)
+            addControlToView(control: ctrl)
+        }
+        for button in data.buttonModels {
+            let ctrl = ButtonModel(data: button)
+            addControlToView(control: ctrl)
+        }
+    }
+
+    /// The layout as it is on screen now
+    func currentData() -> KeymappingData {
+        var keymapData = KeymappingData(bundleIdentifier: keymap.bundleIdentifier)
+        controls.forEach {
+            switch $0 {
+            case let model as JoystickModel:
+                keymapData.joystickModel.append(model.save())
+            // subclasses must be checked first
+            case let model as DraggableButtonModel:
+                keymapData.draggableButtonModels.append(model.save())
+            case let model as MouseAreaModel:
+                keymapData.mouseAreaModel.append(model.save())
+            case let model as ButtonModel:
+                keymapData.buttonModels.append(model.save())
+            default:
+                break
+            }
+        }
+        return keymapData
+    }
+
+    func saveButtons() {
+        keymap.currentKeymap = currentData()
+        clearViews()
+    }
+
+    private func clearViews() {
+        controls = []
+        view.subviews.forEach { $0.removeFromSuperview() }
+    }
+
     func updateEditorText(_ str: String) {
         view.label?.text = str
+    }
+}
+
+// MARK: - Keymaps and their keys
+
+extension EditorController {
+    func selectKeymap(_ name: String) {
+        guard name != keymap.currentKeymapName else { return }
+        keymap.currentKeymap = currentData()
+        guard keymap.select(name: name) else { return }
+        reloadKeymap()
+    }
+
+    func promptNewKeymap(copyingCurrent: Bool) {
+        let title = copyingCurrent ? "Duplicate Keymap" : "New Keymap"
+        let suggestion = copyingCurrent ? keymap.currentKeymapName + " copy" : "combat"
+        promptName(title: title, initial: suggestion, action: "Create") { name in
+            let current = self.currentData()
+            keymap.currentKeymap = current
+            guard keymap.createKeymap(name: name, contents: copyingCurrent ? current : nil) else {
+                Toast.showHint(title: "A keymap named “\(name)” already exists")
+                return
+            }
+            keymap.select(name: name)
+            self.reloadKeymap()
+        }
+    }
+
+    func promptRenameKeymap() {
+        let oldName = keymap.currentKeymapName
+        promptName(title: "Rename Keymap", initial: oldName, action: "Rename") { name in
+            guard name != oldName else { return }
+            keymap.currentKeymap = self.currentData()
+            guard keymap.renameKeymap(from: oldName, to: name) else {
+                Toast.showHint(title: "A keymap named “\(name)” already exists")
+                return
+            }
+            KeymapBindings.shared.renameKeymap(from: oldName, to: name)
+            keymap.select(name: name)
+            self.refreshState()
+        }
+    }
+
+    func deleteCurrentKeymap() {
+        let name = keymap.currentKeymapName
+        guard keymap.deleteKeymap(name: name) else { return }
+        KeymapBindings.shared.removeKeymap(name)
+        keymap.select(name: keymap.keymapNames[0])
+        reloadKeymap()
+        Toast.showHint(title: "Deleted “\(name)”")
+    }
+
+    func makeCurrentKeymapLaunchDefault() {
+        keymap.makeLaunchKeymap(name: keymap.currentKeymapName)
+        refreshState()
+    }
+
+    func startRecording(_ target: KeymapBindings.CaptureTarget) {
+        state.recording = target
+    }
+
+    func stopRecording() {
+        state.recording = nil
+    }
+
+    func clearBinding(_ target: KeymapBindings.CaptureTarget) {
+        KeymapBindings.shared.clear(target, for: keymap.currentKeymapName)
+        refreshState()
+    }
+
+    fileprivate func finishRecording(_ target: KeymapBindings.CaptureTarget, key: String) {
+        state.recording = nil
+        if key == "Esc" {
+            return
+        }
+        if let error = KeymapBindings.shared.assign(target, key: key, to: keymap.currentKeymapName) {
+            Toast.showHint(title: error)
+        }
+        refreshState()
+    }
+
+    private func reloadKeymap() {
+        clearViews()
+        showButtons()
+        focusedControl = nil
+        for cntrl in controls {
+            cntrl.focus(false)
+        }
+        undoStack = []
+        refreshState()
+    }
+
+    private func promptName(title: String, initial: String, action: String,
+                            completion: @escaping (String) -> Void) {
+        guard let root = editorWindow?.rootViewController else { return }
+        let alert = UIAlertController(title: title, message: nil, preferredStyle: .alert)
+        alert.addTextField { field in
+            field.text = initial
+        }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in
+            self.isTyping = false
+        })
+        alert.addAction(UIAlertAction(title: action, style: .default) { _ in
+            self.isTyping = false
+            let raw = alert.textFields?.first?.text ?? ""
+            // Keymap names are file names
+            let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: "/", with: "-")
+                .replacingOccurrences(of: ":", with: "-")
+                .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            if !name.isEmpty {
+                completion(name)
+            }
+        })
+        isTyping = true
+        root.present(alert, animated: true)
     }
 }

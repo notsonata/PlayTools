@@ -22,6 +22,10 @@ public class EditorKeyboardEventAdapter: KeyboardEventAdapter {
     ]
 
     public func handleKey(keycode: UInt16, pressed: Bool, isRepeat: Bool, ctrlModified: Bool) -> Bool {
+        // Let typing reach a text field, such as a keymap name
+        if EditorController.shared.isTyping {
+            return false
+        }
         if AKInterface.shared!.cmdPressed || !pressed || isRepeat {
             return false
         }

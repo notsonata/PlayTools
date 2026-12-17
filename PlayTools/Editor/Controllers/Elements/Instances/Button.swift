@@ -26,6 +26,11 @@ class ButtonModel: ControlModel<Button> {
         updateTitle()
     }
 
+    func setBehavior(_ behavior: ButtonBehavior?) {
+        data.behavior = behavior
+        updateTitle()
+    }
+
     /// Hold -> tap -> double tap -> toggle -> turbo -> swipe -> hold
     func cycleBehavior() {
         let kinds = ButtonBehavior.Kind.allCases

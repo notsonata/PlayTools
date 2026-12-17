@@ -46,12 +46,9 @@ class EditorView: UIView {
         self.addGestureRecognizer(single)
     }
 
+    /// Clicking an empty spot deselects, and marks where the next added element goes
     @objc func doubleClick(sender: UITapGestureRecognizer) {
-        for cntrl in editor.controls {
-            cntrl.focus(false)
-        }
-        editor.focusedControl = nil
-        EditorCircleMenu.shared.add(sender.location(in: self))
+        editor.clearFocus(at: sender.location(in: self))
     }
 
     var label: UILabel?
@@ -68,6 +65,9 @@ class EditorView: UIView {
         if let ele = sender.view as? Element {
             if editor.focusedControl?.button == nil || editor.focusedControl?.button != ele {
                 editor.updateFocus(button: ele)
+            }
+            if sender.state == .began {
+                editor.recordUndo()
             }
             let translation = sender.translation(in: self)
             editor.focusedControl?.move(deltaY: translation.y,
