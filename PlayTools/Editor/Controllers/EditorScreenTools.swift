@@ -12,18 +12,28 @@ extension EditorController {
 
     // MARK: - Labels
 
-    func setLabelMode(_ enabled: Bool) {
-        Element.labelMode = enabled
-        UserDefaults.standard.set(enabled, forKey: Element.labelModeKey)
-        restyleElements(in: view)
-        state.labelMode = enabled
+    /// Label instead of a circle, for the selected element
+    func setLabel(_ enabled: Bool) {
+        guard let control = focusedControl else { return }
+        recordUndo()
+        let inGame = control.display?.inGame ?? false
+        control.setDisplay(enabled || inGame ? ElementDisplay(label: enabled, inGame: inGame) : nil)
+        refreshState()
     }
 
-    private func restyleElements(in root: UIView?) {
-        root?.subviews.forEach { subview in
-            (subview as? Element)?.applyStyle()
-            restyleElements(in: subview)
-        }
+    /// Show the selected element's key name while playing
+    func setLabelInGame(_ enabled: Bool) {
+        guard let control = focusedControl else { return }
+        recordUndo()
+        let label = control.display?.label ?? false
+        control.setDisplay(enabled || label ? ElementDisplay(label: label, inGame: enabled) : nil)
+        refreshState()
+    }
+
+    /// Turns all labels shown while playing on or off, without changing which elements have one
+    func setInGameLabels(_ enabled: Bool) {
+        InGameLabels.enabled = enabled
+        state.inGameLabels = enabled
     }
 
     // MARK: - Camera

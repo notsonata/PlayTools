@@ -93,6 +93,11 @@ public class ActionDispatcher {
         cursorHideNecessary =
         (getDispatchPriority(key: KeyCodeNames.leftMouseButton) ?? .DRAGGABLE) != .DRAGGABLE ||
         (getDispatchPriority(key: KeyCodeNames.mouseMove) ?? .DRAGGABLE) != .DRAGGABLE
+
+        // The keymap changed: show its labels
+        DispatchQueue.main.async {
+            InGameLabels.shared.refresh()
+        }
     }
 
     static public func register(key: String, handler: @escaping (Bool) -> Void) {

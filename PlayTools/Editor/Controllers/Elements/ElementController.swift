@@ -17,6 +17,10 @@ protocol ControlElement: AnyObject {
     /// Sets the size in keymap units (relative to the screen)
     func setSize(_ size: CGFloat)
     func remove()
+    var display: ElementDisplay? { get }
+    /// Whether the editor shows it as a label instead of a circle
+    var showsLabel: Bool { get }
+    func setDisplay(_ display: ElementDisplay?)
 }
 
 class ControlModel<ElementType: BaseElement>: ControlElement {
@@ -44,6 +48,21 @@ class ControlModel<ElementType: BaseElement>: ControlElement {
 
     func remove() {
         self.button.removeFromSuperview()
+    }
+
+    var display: ElementDisplay? { data.display }
+
+    var showsLabel: Bool { data.display?.label ?? false }
+
+    func setDisplay(_ display: ElementDisplay?) {
+        data.display = display
+        ControlModel.restyle(button)
+    }
+
+    /// Restyles an element and the elements inside it (joystick directions, a drag button's key)
+    static func restyle(_ view: UIView) {
+        (view as? Element)?.applyStyle()
+        view.subviews.forEach { restyle($0) }
     }
 
     func move(deltaY: CGFloat, deltaX: CGFloat) {

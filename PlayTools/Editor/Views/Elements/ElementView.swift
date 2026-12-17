@@ -12,11 +12,6 @@ class Element: UIButton {
         didSet { applyStyle() }
     }
 
-    /// Show elements as a small dot with the key name under it, instead of a filled circle,
-    /// so the game stays visible while editing. Remembered per game.
-    static var labelMode = UserDefaults.standard.bool(forKey: Element.labelModeKey)
-    static let labelModeKey = "PlayTools.EditorLabelMode"
-
     private let caption = UILabel()
     private let dot = UIView()
     private var isSelectedElement = false
@@ -63,8 +58,12 @@ class Element: UIButton {
     /// Joystick directions and drag keys sit inside their parent
     private var isChild: Bool { model is ChildButtonModel }
 
+    /// Shown as a small dot with the key name under it instead of a filled circle,
+    /// so the game stays visible while editing. Set per element.
+    private var labelMode: Bool { model?.showsLabel ?? false }
+
     func applyStyle() {
-        let labels = Element.labelMode
+        let labels = labelMode
         backgroundColor = labels ? .clear : UIColor.gray.withAlphaComponent(0.8)
         setTitleColor(labels ? .clear : .white, for: .normal)
         caption.isHidden = !labels
@@ -82,7 +81,7 @@ class Element: UIButton {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard Element.labelMode else { return }
+        guard labelMode else { return }
         bringSubviewToFront(caption)
         let size = caption.sizeThatFits(CGSize(width: 200, height: 40))
         let width = size.width + 4
@@ -102,7 +101,7 @@ class Element: UIButton {
 
     // The label hangs below the element: clicking it selects the element too
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        if Element.labelMode, !caption.isHidden, caption.frame.contains(point) {
+        if labelMode, !caption.isHidden, caption.frame.contains(point) {
             return true
         }
         return super.point(inside: point, with: event)
@@ -134,7 +133,7 @@ class Element: UIButton {
         if isSelectedElement {
             layer.borderWidth = 3
             layer.borderColor = UIColor.systemPink.cgColor
-        } else if Element.labelMode && !isChild {
+        } else if labelMode && !isChild {
             // A faint outline shows where the touch area is without covering the game
             layer.borderWidth = 1
             layer.borderColor = UIColor.white.withAlphaComponent(0.35).cgColor

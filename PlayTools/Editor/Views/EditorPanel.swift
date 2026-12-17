@@ -34,6 +34,10 @@ struct EditorSelection: Equatable {
     var cameraSensitivity: CGFloat?
     /// The game's mouse sensitivity setting, 1 to 100
     var gameSensitivity: CGFloat = 50
+    /// Shown as a label instead of a circle in the editor
+    var label = false
+    /// Its label is shown while playing
+    var labelInGame = false
 }
 
 enum EditorAddKind {
@@ -51,7 +55,8 @@ final class EditorState: ObservableObject {
     @Published var recording: KeymapBindings.CaptureTarget?
     @Published var collapsed = false
 
-    @Published var labelMode = Element.labelMode
+    /// Labels of elements marked "show while playing" are on screen during play
+    @Published var inGameLabels = InGameLabels.enabled
     @Published var hasSnapshot = false
     @Published var showingSnapshot = false
     @Published var autoSwitch = true
@@ -328,6 +333,8 @@ private struct SelectionSection: View {
 
             sizeSlider
 
+            appearance
+
             SwiftUI.Button(role: .destructive) {
                 editor.deleteSelected()
             } label: {
@@ -442,6 +449,18 @@ private struct SelectionSection: View {
             keyRow(text("editor.key", "Key"), selection.dragKey ?? "")
             hint(text("editor.drag.help",
                       "Hold the key and move the mouse to drag from here. Press another key to change it."))
+        }
+    }
+
+    private var appearance: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(text("editor.label", "Label instead of circle"), isOn: Binding(
+                get: { selection.label }, set: { editor.setLabel($0) }))
+            Toggle(text("editor.label.inGame", "Show label while playing"), isOn: Binding(
+                get: { selection.labelInGame }, set: { editor.setLabelInGame($0) }))
+            hint(text("editor.label.help",
+                      "A label is a dot with the key name under it, so it doesn't hide the game. "
+                      + "While playing, labels show where keys press without blocking clicks."))
         }
     }
 

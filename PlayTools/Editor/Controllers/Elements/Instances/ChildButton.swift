@@ -45,6 +45,15 @@ class ChildButtonModel: ControlModel<Button> {
         parent.button.model?.setSize(size)
     }
 
+    // A joystick direction or drag key looks like its parent
+    override var display: ElementDisplay? { parent.button.model?.display }
+
+    override var showsLabel: Bool { parent.button.model?.showsLabel ?? false }
+
+    override func setDisplay(_ display: ElementDisplay?) {
+        parent.button.model?.setDisplay(display)
+    }
+
     override func focus(_ focus: Bool) {
         if focus {
             parent.unfocusChildren()

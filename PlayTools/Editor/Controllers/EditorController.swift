@@ -201,7 +201,7 @@ class EditorController {
         state.holdKey = KeymapBindings.shared.holdKey(for: name)
         state.canUndo = !undoStack.isEmpty
         state.selection = selectionInfo()
-        state.labelMode = Element.labelMode
+        state.inGameLabels = InGameLabels.enabled
         state.autoSwitch = KeymapBindings.shared.autoSwitchEnabled
         let triggers = KeymapBindings.shared.triggers(for: name)
         if triggers != state.triggers {
@@ -212,6 +212,14 @@ class EditorController {
     }
 
     private func selectionInfo() -> EditorSelection? {
+        guard var info = baseSelectionInfo() else { return nil }
+        let display = focusedControl?.display
+        info.label = display?.label ?? false
+        info.labelInGame = display?.inGame ?? false
+        return info
+    }
+
+    private func baseSelectionInfo() -> EditorSelection? {
         var control = focusedControl
         var focusedDirection: Int?
         // A joystick direction or a drag button's key is a child: describe its parent
@@ -476,6 +484,7 @@ class EditorController {
     // MARK: - Showing and saving elements
 
     func showButtons(_ data: KeymappingData = keymap.currentKeymap) {
+        InGameLabels.shared.hide()
         for button in data.draggableButtonModels {
             let ctrl = DraggableButtonModel(data: button)
             addControlToView(control: ctrl)

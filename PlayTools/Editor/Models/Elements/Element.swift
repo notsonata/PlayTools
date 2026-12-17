@@ -11,6 +11,26 @@ struct KeyModelTransform: Codable {
 protocol BaseElement: Codable {
     var keyName: String { get set }
     var transform: KeyModelTransform { get set }
+    /// How the element is shown. Missing means a circle in the editor and nothing while playing.
+    var display: ElementDisplay? { get set }
+}
+
+struct ElementDisplay: Codable, Equatable {
+    /// In the editor: a small dot with the key name under it, instead of a filled circle
+    var label: Bool
+    /// While playing (editor closed): the key name is shown on screen
+    var inGame: Bool
+
+    init(label: Bool, inGame: Bool) {
+        self.label = label
+        self.inGame = inGame
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        label = try container.decodeIfPresent(Bool.self, forKey: .label) ?? false
+        inGame = try container.decodeIfPresent(Bool.self, forKey: .inGame) ?? false
+    }
 }
 
 // controller buttons are indexed with names
@@ -20,6 +40,7 @@ struct Button: BaseElement {
     var transform: KeyModelTransform
     /// What a press does. Missing means hold, which is how every keymap before this worked.
     var behavior: ButtonBehavior?
+    var display: ElementDisplay?
 }
 
 struct ButtonBehavior: Codable, Equatable {
@@ -79,6 +100,7 @@ struct Joystick: BaseElement {
     var keyName: String = "Keyboard"
     var transform: KeyModelTransform
     var mode: JoystickMode?
+    var display: ElementDisplay?
 }
 
 struct MouseArea: BaseElement {
@@ -86,6 +108,7 @@ struct MouseArea: BaseElement {
     var transform: KeyModelTransform
     /// Mouse sensitivity for this camera, 1 to 100 like the game setting. Missing uses the game setting.
     var sensitivity: CGFloat?
+    var display: ElementDisplay?
     init(transform: KeyModelTransform) {
         self.transform = transform
         self.keyName = "Mouse"
@@ -106,4 +129,5 @@ struct Swipe: BaseElement {
     var transform: KeyModelTransform
     // [0, 2 * PI)
     var angle: CGFloat
+    var display: ElementDisplay?
 }
