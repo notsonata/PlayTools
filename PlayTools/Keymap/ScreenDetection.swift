@@ -50,6 +50,8 @@ struct ScreenDetector: Codable, Equatable {
     var showsPointer: Bool?
 
     var rect: CGRect { CGRect(x: originX, y: originY, width: width, height: height) }
+    /// Made while captures came out empty (a bug in an earlier build): it can't match anything real
+    var hasEmptyCaptures: Bool { samples.allSatisfy { sample in sample.allSatisfy { $0 == 0 } } }
     var tolerance: DetectorMatcher.Tolerance { (match ?? .normal).tolerance }
 }
 

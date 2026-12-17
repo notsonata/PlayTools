@@ -16,6 +16,10 @@ struct EditorViewSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            Toggle(text("editor.view.freeze", "Freeze the game while editing"), isOn: Binding(
+                get: { state.freezeOnOpen },
+                set: { editor.setFreezeOnOpen($0) }))
+
             Toggle(text("editor.view.inGameLabels", "Show labels while playing"), isOn: Binding(
                 get: { state.inGameLabels },
                 set: { editor.setInGameLabels($0) }))
@@ -47,8 +51,9 @@ struct EditorViewSection: View {
             .buttonStyle(.bordered)
 
             hint(text("editor.snapshot.help",
-                      "A snapshot freezes the game screen behind the editor, so you can lay out a moment "
-                      + "that's already over, like a fight. Each keymap keeps its own."))
+                      "Freezing shows the moment the editor opened. The game itself keeps running behind it: "
+                      + "iOS games can't be paused from outside. A snapshot keeps a moment for this keymap, "
+                      + "like a fight, to lay it out later."))
         }
     }
 }
@@ -106,8 +111,10 @@ struct EditorDetectionSection: View {
                 }
             }
 
-            hint(state.showingSnapshot
-                 ? text("editor.detection.snapshot", "New detectors, captures and checks use the snapshot.")
+            hint(state.showingSnapshot || state.freezeOnOpen
+                 ? text("editor.detection.snapshot",
+                        "New detectors, captures and checks use the frozen screen or snapshot, not the live game. "
+                        + "Box the UI tightly, with as little game world as you can.")
                  : text("editor.detection.tips",
                         "Box the UI tightly, with as little game world as you can. Three captures are taken a "
                         + "moment apart; for more, use Add Capture when the world behind looks different."))
@@ -179,6 +186,14 @@ private struct DetectorRow: View {
                 matchButton(.strict, text("editor.trigger.strict", "Exact"))
                 matchButton(.normal, text("editor.trigger.normal", "Normal"))
                 matchButton(.loose, text("editor.trigger.loose", "Loose"))
+            }
+
+            if detector.hasEmptyCaptures {
+                Label(text("editor.detector.empty",
+                           "Its captures are empty, from an earlier build. Delete it and add it again."),
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundColor(.orange)
             }
 
             if detector.keymap == nil && !(detector.showsPointer ?? false) {

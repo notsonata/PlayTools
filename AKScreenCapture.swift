@@ -132,9 +132,13 @@ final class AKScreenCapture {
         let request = requestCounter
         let file = AKScreenCapture.folder.appendingPathComponent("\(pid)-\(request).png")
         pending[request] = { succeeded in
+            // Read and decode the whole picture before the file goes: images load lazily, and one
+            // decoded after its file is deleted comes out empty
             var image: CGImage?
-            if succeeded, let source = CGImageSourceCreateWithURL(file as CFURL, nil) {
-                image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+            if succeeded, let data = try? Data(contentsOf: file),
+               let source = CGImageSourceCreateWithData(data as CFData, nil) {
+                image = CGImageSourceCreateImageAtIndex(
+                    source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
             }
             try? FileManager.default.removeItem(at: file)
             completion(image)

@@ -62,6 +62,7 @@ final class EditorState: ObservableObject {
     /// Labels of elements marked "show while playing" are on screen during play
     @Published var inGameLabels = InGameLabels.enabled
     @Published var hasSnapshot = false
+    @Published var freezeOnOpen = true
     @Published var showingSnapshot = false
     @Published var detectionEnabled = true
     @Published var showDetectionStatus = false

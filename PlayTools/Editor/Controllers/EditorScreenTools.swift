@@ -140,9 +140,11 @@ extension EditorController {
         EditorController.removeSnapshotFile(for: keymap.currentKeymapName)
         hideSnapshot()
         refreshState()
+        refreshScreenTools()
     }
 
-    func showSnapshot(_ picture: UIImage) {
+    /// `saved`: this keymap's snapshot, rather than the game frozen when the editor opened
+    func showSnapshot(_ picture: UIImage, saved: Bool = true) {
         guard let window = editorWindow else { return }
         let imageView = snapshotView ?? UIImageView(frame: window.bounds)
         imageView.image = picture
@@ -154,7 +156,7 @@ extension EditorController {
             window.insertSubview(imageView, at: 0)
         }
         snapshotView = imageView
-        state.showingSnapshot = true
+        state.showingSnapshot = saved
     }
 
     func hideSnapshot() {
@@ -169,12 +171,32 @@ extension EditorController {
 
     // MARK: - Opening, closing, changing keymaps
 
-    /// Shows the current keymap's snapshot (if wanted) and detector outlines
+    private static let freezeKey = "PlayTools.EditorFreeze"
+
+    /// Freeze the game screen when the editor opens. On unless turned off.
+    static var freezeOnOpen: Bool {
+        UserDefaults.standard.object(forKey: freezeKey) as? Bool ?? true
+    }
+
+    func setFreezeOnOpen(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: EditorController.freezeKey)
+        refreshState()
+        refreshScreenTools()
+    }
+
+    /// Shows the current keymap's snapshot if wanted, or else the frozen game, and detector outlines
     func refreshScreenTools() {
         let url = EditorController.snapshotURL(for: keymap.currentKeymapName)
         if UserDefaults.standard.bool(forKey: EditorController.showSnapshotKey),
            let picture = UIImage(contentsOfFile: url.path) {
             showSnapshot(picture)
+        } else if EditorController.freezeOnOpen {
+            if let frame = frozenFrame {
+                showSnapshot(frame, saved: false)
+            } else {
+                hideSnapshot()
+                freezeGame()
+            }
         } else {
             hideSnapshot()
         }
@@ -182,8 +204,21 @@ extension EditorController {
         updateDetectorOverlay()
     }
 
+    /// Captures the game once, right as the editor opens, and keeps it behind the editor
+    private func freezeGame() {
+        captureGame(maxWidth: 0) { image in
+            guard let image = image, self.editorMode else { return }
+            let frame = UIImage(cgImage: image)
+            self.frozenFrame = frame
+            if self.snapshotView == nil {
+                self.showSnapshot(frame, saved: false)
+            }
+        }
+    }
+
     func closeScreenTools() {
         cancelDetectorSelection()
+        frozenFrame = nil
         hideSnapshot()
         triggerOverlay?.removeFromSuperview()
         triggerOverlay = nil
@@ -297,8 +332,9 @@ extension EditorController {
     /// Another reference capture, ideally with different game world behind the UI
     func addDetectorSample(id: String) {
         guard let detector = KeymapBindings.shared.detector(id: id) else { return }
-        referenceImages(count: 1) { images in
-            guard let image = images.first,
+        // Always the live game: another capture of the frozen screen would add nothing
+        captureGame(maxWidth: DetectorSampler.captureWidth) { image in
+            guard let image = image.flatMap(DetectorSampler.normalized),
                   let sample = DetectorSampler.sample(image, rect: detector.rect,
                                                       columns: detector.columns, rows: detector.rows) else { return }
             KeymapBindings.shared.updateDetector(id: id) { detector in

@@ -32,6 +32,8 @@ class EditorController {
     var panelContainer: EditorPanelContainer?
     /// Frozen game screen behind the editor
     var snapshotView: UIImageView?
+    /// The game as it was when the editor opened, shown while "Freeze the game while editing" is on
+    var frozenFrame: UIImage?
     /// Outlines of the current keymap's screen triggers
     var triggerOverlay: UIView?
     /// Shown while dragging out a new screen trigger
@@ -210,6 +212,7 @@ class EditorController {
         }
         state.pointer = KeymapBindings.shared.pointer
         state.defaultPointerHoldKey = PlaySettings.shared.cursorPeekKey as String
+        state.freezeOnOpen = EditorController.freezeOnOpen
         state.hasSnapshot = FileManager.default.fileExists(atPath: EditorController.snapshotURL(for: name).path)
     }
 
