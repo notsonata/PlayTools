@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		BB45078F4A0C05DA1AE36C22 /* ButtonBehaviorActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52CCD5FA31FE764249DFD720 /* ButtonBehaviorActions.swift */; };
+		6F5958A2D56CC4D9FC061538 /* KeymapBindings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A72BD156847FA96DB0126C63 /* KeymapBindings.swift */; };
 		2847AE48298EFC0F00B0F983 /* PlayScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2847AE47298EFC0F00B0F983 /* PlayScreen.swift */; };
 		6E76639B28D0FAE700DE4AF9 /* Plugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E76639A28D0FAE700DE4AF9 /* Plugin.swift */; };
 		6E76639C28D0FAE700DE4AF9 /* Plugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E76639A28D0FAE700DE4AF9 /* Plugin.swift */; };
@@ -105,6 +107,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		52CCD5FA31FE764249DFD720 /* ButtonBehaviorActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ButtonBehaviorActions.swift; sourceTree = "<group>"; };
+		A72BD156847FA96DB0126C63 /* KeymapBindings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeymapBindings.swift; sourceTree = "<group>"; };
 		2847AE47298EFC0F00B0F983 /* PlayScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayScreen.swift; sourceTree = "<group>"; };
 		6E76639628D0FA6200DE4AF9 /* AKInterface-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "AKInterface-Bridging-Header.h"; sourceTree = "<group>"; };
 		6E76639A28D0FAE700DE4AF9 /* Plugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Plugin.swift; sourceTree = "<group>"; };
@@ -265,6 +269,7 @@
 			isa = PBXGroup;
 			children = (
 				B1E8CF8928BBE2AB004340D3 /* Keymapping.swift */,
+				A72BD156847FA96DB0126C63 /* KeymapBindings.swift */,
 				AA71979E287A481500623C15 /* KeyCodeNames.swift */,
 			);
 			path = Keymap;
@@ -403,6 +408,7 @@
 			isa = PBXGroup;
 			children = (
 				AA719723287A480C00623C15 /* PlayAction.swift */,
+				52CCD5FA31FE764249DFD720 /* ButtonBehaviorActions.swift */,
 			);
 			path = Action;
 			sourceTree = "<group>";
@@ -741,6 +747,7 @@
 				AA71970D287A44D200623C15 /* PlaySettings.swift in Sources */,
 				95D474FB2C0BA77B0072797F /* JoystickElement.swift in Sources */,
 				AA719759287A480D00623C15 /* PlayAction.swift in Sources */,
+				BB45078F4A0C05DA1AE36C22 /* ButtonBehaviorActions.swift in Sources */,
 				D04B12CA2EF6F3DD008FEC14 /* MediaVolume.m in Sources */,
 				954389C82B392D5300B063BB /* Button.swift in Sources */,
 				6E7663A528D0FEBE00DE4AF9 /* AKPluginLoader.swift in Sources */,
@@ -781,6 +788,7 @@
 				AA719850287A81A000623C15 /* UITouch-KIFAdditions.m in Sources */,
 				AA71985F287A81A000623C15 /* IOHIDEvent+KIF.m in Sources */,
 				B1E8CF8A28BBE2AB004340D3 /* Keymapping.swift in Sources */,
+				6F5958A2D56CC4D9FC061538 /* KeymapBindings.swift in Sources */,
 				AB7DA47529B85BFB0034ACB2 /* PlayShadow.m in Sources */,
 				9562D1662AB5049B002C329D /* KeyboardEventAdapter.swift in Sources */,
 			);

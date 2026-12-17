@@ -68,7 +68,7 @@ public class ActionDispatcher {
         }
 
         for button in keymap.currentKeymap.buttonModels {
-            actions.append(ButtonAction(data: button))
+            actions.append(ButtonAction.make(data: button))
         }
 
         for draggableButton in keymap.currentKeymap.draggableButtonModels {
@@ -187,7 +187,36 @@ public class ActionDispatcher {
         return nil
     }
 
+    /// Buttons currently held, so they can be pressed again after the keymap changes
+    static private var heldKeys: Set<String> = []
+
+    /// Switches keymap without making the player let go: keys still held are pressed again
+    /// in the new keymap, so walking or aiming carries on
+    static public func rebuildKeepingHeldKeys() {
+        let held = heldKeys
+        build()
+        for key in held {
+            _ = dispatchToKeymap(key: key, pressed: true)
+        }
+    }
+
     static public func dispatch(key: String, pressed: Bool) -> Bool {
+        if KeymapBindings.shared.handle(key: key, pressed: pressed) {
+            heldKeys.remove(key)
+            return true
+        }
+        // The fake mouse is pressed with a position, so it can't simply be pressed again
+        if key != KeyCodeNames.fakeMouse {
+            if pressed {
+                heldKeys.insert(key)
+            } else {
+                heldKeys.remove(key)
+            }
+        }
+        return dispatchToKeymap(key: key, pressed: pressed)
+    }
+
+    static private func dispatchToKeymap(key: String, pressed: Bool) -> Bool {
         guard let handlers = buttonHandlers[key] else {
             return false
         }

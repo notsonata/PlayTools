@@ -130,6 +130,23 @@ class Keymapping {
         }
     }
 
+    /// Folder holding this app's keymaps
+    public var baseURL: URL { baseKeymapURL }
+
+    public func hasKeymap(named name: String) -> Bool {
+        keymapConfig.keymapOrder.contains { $0.deletingPathExtension().lastPathComponent == name }
+    }
+
+    /// Makes the keymap with this name current. Returns false if there's no such keymap.
+    @discardableResult
+    public func select(name: String) -> Bool {
+        guard let index = keymapConfig.keymapOrder.firstIndex(where: {
+            $0.deletingPathExtension().lastPathComponent == name
+        }) else { return false }
+        keymapIdx = index
+        return true
+    }
+
     public func nextKeymap() {
         keymapIdx = (keymapIdx + 1) % keymapOrder.count
     }
