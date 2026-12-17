@@ -48,7 +48,7 @@ class PlayInput {
             Toast.initialize()
         }
         mode.initialize()
-        AutoSwitcher.shared.start()
+        ScreenDetection.shared.start()
     }
 
     private func simulateGCMouseDisconnect() {

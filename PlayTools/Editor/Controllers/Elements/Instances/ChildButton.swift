@@ -54,6 +54,12 @@ class ChildButtonModel: ControlModel<Button> {
         parent.button.model?.setDisplay(display)
     }
 
+    override var activeWhen: String? { parent.button.model?.activeWhen }
+
+    override func setActiveWhen(_ id: String?) {
+        parent.button.model?.setActiveWhen(id)
+    }
+
     override func focus(_ focus: Bool) {
         if focus {
             parent.unfocusChildren()

@@ -13,6 +13,18 @@ protocol BaseElement: Codable {
     var transform: KeyModelTransform { get set }
     /// How the element is shown. Missing means a circle in the editor and nothing while playing.
     var display: ElementDisplay? { get set }
+    /// Screen detector that must be on screen for this element to work and show its label.
+    /// Missing means always.
+    var activeWhen: String? { get set }
+}
+
+/// Text on screen that does nothing else, for notes like "dodge" next to a game button
+struct TextLabel: BaseElement {
+    var keyName = "Label"
+    var text: String
+    var transform: KeyModelTransform
+    var display: ElementDisplay?
+    var activeWhen: String?
 }
 
 struct ElementDisplay: Codable, Equatable {
@@ -41,6 +53,7 @@ struct Button: BaseElement {
     /// What a press does. Missing means hold, which is how every keymap before this worked.
     var behavior: ButtonBehavior?
     var display: ElementDisplay?
+    var activeWhen: String?
 }
 
 struct ButtonBehavior: Codable, Equatable {
@@ -101,6 +114,7 @@ struct Joystick: BaseElement {
     var transform: KeyModelTransform
     var mode: JoystickMode?
     var display: ElementDisplay?
+    var activeWhen: String?
 }
 
 struct MouseArea: BaseElement {
@@ -109,6 +123,7 @@ struct MouseArea: BaseElement {
     /// Mouse sensitivity for this camera, 1 to 100 like the game setting. Missing uses the game setting.
     var sensitivity: CGFloat?
     var display: ElementDisplay?
+    var activeWhen: String?
     init(transform: KeyModelTransform) {
         self.transform = transform
         self.keyName = "Mouse"
@@ -130,4 +145,5 @@ struct Swipe: BaseElement {
     // [0, 2 * PI)
     var angle: CGFloat
     var display: ElementDisplay?
+    var activeWhen: String?
 }

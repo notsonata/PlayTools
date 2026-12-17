@@ -14,6 +14,11 @@ public class ModeAutomaton {
         if mode == .editor || mode == .textInput {
             return false
         }
+        // Turned off in the keymap editor's Pointer section: Option still starts keymapping,
+        // but no longer shows or hides the pointer after that
+        if !KeymapBindings.shared.optionTogglesPointer && !(mode == .off) {
+            return false
+        }
         if mode == .off {
             mode.set(.cameraRotate)
 

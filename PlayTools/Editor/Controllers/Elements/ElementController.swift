@@ -21,6 +21,9 @@ protocol ControlElement: AnyObject {
     /// Whether the editor shows it as a label instead of a circle
     var showsLabel: Bool { get }
     func setDisplay(_ display: ElementDisplay?)
+    /// Screen detector the element depends on, or nil for always
+    var activeWhen: String? { get }
+    func setActiveWhen(_ id: String?)
 }
 
 class ControlModel<ElementType: BaseElement>: ControlElement {
@@ -53,6 +56,12 @@ class ControlModel<ElementType: BaseElement>: ControlElement {
     var display: ElementDisplay? { data.display }
 
     var showsLabel: Bool { data.display?.label ?? false }
+
+    var activeWhen: String? { data.activeWhen }
+
+    func setActiveWhen(_ id: String?) {
+        data.activeWhen = id
+    }
 
     func setDisplay(_ display: ElementDisplay?) {
         data.display = display

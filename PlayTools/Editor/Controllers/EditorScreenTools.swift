@@ -2,10 +2,11 @@
 //  EditorScreenTools.swift
 //  PlayTools
 //
-//  Editor tools that work with the game screen: snapshots to build a layout on, screen triggers
-//  for automatic keymap switching, labels instead of circles, and per-camera sensitivity.
+//  Editor tools that work with the game screen: snapshots to build a layout on, screen detectors,
+//  pointer settings, labels instead of circles, and per-camera sensitivity.
 //
 
+// swiftlint:disable file_length
 import UIKit
 
 extension EditorController {
@@ -48,34 +49,58 @@ extension EditorController {
 
     /// Captures the game with the editor hidden, so it isn't in the picture
     func captureGame(maxWidth: Int, completion: @escaping (CGImage?) -> Void) {
+        captureGame(maxWidth: maxWidth, count: 1) { images in
+            completion(images.first)
+        }
+    }
+
+    /// Several captures a moment apart, with the editor hidden the whole time. What changes between
+    /// them (the game world moving) is left out of a detector, what stays (the UI) is kept.
+    func captureGame(maxWidth: Int, count: Int, interval: TimeInterval = 0.35,
+                     completion: @escaping ([CGImage]) -> Void) {
         guard let plugin = AKInterface.shared else { return }
         guard plugin.screenCaptureAllowed else {
             plugin.requestScreenCaptureAccess()
-            Toast.showHint(title: AutoSwitcher.permissionTitle, text: [AutoSwitcher.permissionText])
+            Toast.showHint(title: ScreenDetection.permissionTitle, text: [ScreenDetection.permissionText])
             return
         }
         guard !state.capturing else { return }
         state.capturing = true
         let window = editorWindow
         window?.alpha = 0
-        // Give the game a frame to draw without the editor on top
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+        var images: [CGImage] = []
+
+        func finish() {
+            window?.alpha = 1
+            self.state.capturing = false
+            if images.isEmpty {
+                Toast.showHint(title: text("editor.capture.failed", "Couldn't capture the game window"))
+            }
+            completion(images)
+        }
+        func next(_ remaining: Int) {
             plugin.captureWindow(maxWidth: maxWidth) { image in
                 DispatchQueue.main.async {
-                    window?.alpha = 1
-                    self.state.capturing = false
-                    if image == nil {
-                        Toast.showHint(title: text("editor.capture.failed", "Couldn't capture the game window"))
+                    if let image = image {
+                        images.append(image)
                     }
-                    completion(image)
+                    if remaining > 1 {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + interval) { next(remaining - 1) }
+                    } else {
+                        finish()
+                    }
                 }
             }
+        }
+        // Give the game a frame to draw without the editor on top
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            next(max(count, 1))
         }
     }
 
     // MARK: - Snapshot
 
-    private static let showSnapshotKey = "PlayTools.EditorShowSnapshot"
+    static let showSnapshotKey = "PlayTools.EditorShowSnapshot"
 
     static func snapshotURL(for keymapName: String) -> URL {
         keymap.baseURL.appendingPathComponent(".snapshots", isDirectory: true)
@@ -117,7 +142,7 @@ extension EditorController {
         refreshState()
     }
 
-    private func showSnapshot(_ picture: UIImage) {
+    func showSnapshot(_ picture: UIImage) {
         guard let window = editorWindow else { return }
         let imageView = snapshotView ?? UIImageView(frame: window.bounds)
         imageView.image = picture
@@ -132,19 +157,19 @@ extension EditorController {
         state.showingSnapshot = true
     }
 
-    private func hideSnapshot() {
+    func hideSnapshot() {
         snapshotView?.removeFromSuperview()
         snapshotView = nil
         state.showingSnapshot = false
     }
 
-    private var shownSnapshot: CGImage? {
+    var shownSnapshot: CGImage? {
         snapshotView?.image?.cgImage
     }
 
     // MARK: - Opening, closing, changing keymaps
 
-    /// Shows the current keymap's snapshot (if wanted) and trigger outlines
+    /// Shows the current keymap's snapshot (if wanted) and detector outlines
     func refreshScreenTools() {
         let url = EditorController.snapshotURL(for: keymap.currentKeymapName)
         if UserDefaults.standard.bool(forKey: EditorController.showSnapshotKey),
@@ -153,31 +178,50 @@ extension EditorController {
         } else {
             hideSnapshot()
         }
-        cancelTriggerSelection()
-        updateTriggerOverlay()
+        cancelDetectorSelection()
+        updateDetectorOverlay()
     }
 
     func closeScreenTools() {
-        cancelTriggerSelection()
+        cancelDetectorSelection()
         hideSnapshot()
         triggerOverlay?.removeFromSuperview()
         triggerOverlay = nil
-        state.triggerDifferences = [:]
+        state.detectorScores = [:]
     }
 
-    // MARK: - Screen triggers
+    // MARK: - Pointer
 
-    func setAutoSwitch(_ enabled: Bool) {
-        KeymapBindings.shared.autoSwitchEnabled = enabled
+    func setOptionTogglesPointer(_ enabled: Bool) {
+        var pointer = KeymapBindings.shared.pointer
+        pointer.optionToggles = enabled ? nil : false
+        KeymapBindings.shared.pointer = pointer
         refreshState()
     }
 
-    func beginTriggerSelection() {
+    /// command, control, shift or off; nil goes back to PlayCover's setting
+    func setPointerHoldKey(_ key: String?) {
+        var pointer = KeymapBindings.shared.pointer
+        pointer.holdKey = key
+        KeymapBindings.shared.pointer = pointer
+        refreshState()
+    }
+
+    // MARK: - Screen detectors
+
+    private static let maxSamples = 6
+
+    func setDetectionEnabled(_ enabled: Bool) {
+        KeymapBindings.shared.detectionEnabled = enabled
+        refreshState()
+    }
+
+    func beginDetectorSelection() {
         guard let window = editorWindow, regionSelector == nil else { return }
         let selector = RegionSelectView(frame: window.bounds) { [weak self] rect in
             // Not while the drag gesture that finished is still being handled
             DispatchQueue.main.async {
-                self?.finishTriggerSelection(rect)
+                self?.finishDetectorSelection(rect)
             }
         }
         selector.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -190,102 +234,133 @@ extension EditorController {
         state.selectingRegion = true
     }
 
-    func cancelTriggerSelection() {
+    func cancelDetectorSelection() {
         regionSelector?.removeFromSuperview()
         regionSelector = nil
         state.selectingRegion = false
     }
 
-    private func finishTriggerSelection(_ rect: CGRect) {
-        cancelTriggerSelection()
+    /// Reference captures for a region: the snapshot if one is showing, else a few live captures
+    private func referenceImages(count: Int, completion: @escaping ([CGImage]) -> Void) {
+        if let snapshot = shownSnapshot {
+            completion(DetectorSampler.normalized(snapshot).map { [$0] } ?? [])
+        } else {
+            captureGame(maxWidth: DetectorSampler.captureWidth, count: count) { images in
+                completion(images.compactMap(DetectorSampler.normalized))
+            }
+        }
+    }
+
+    private func finishDetectorSelection(_ rect: CGRect) {
+        cancelDetectorSelection()
         guard let window = editorWindow, window.bounds.width > 0, window.bounds.height > 0 else { return }
-        guard rect.width >= 6, rect.height >= 6 else {
+        guard rect.width >= 8, rect.height >= 8 else {
             Toast.showHint(title: text("editor.trigger.tooSmall", "Drag a bigger box"))
             return
         }
         let bounds = window.bounds
         let region = CGRect(x: rect.minX / bounds.width, y: rect.minY / bounds.height,
                             width: rect.width / bounds.width, height: rect.height / bounds.height)
-        let name = keymap.currentKeymapName
 
-        let makeTrigger: (CGImage) -> Void = { image in
-            guard let image = TriggerSampler.normalized(image) else { return }
-            let grid = TriggerSampler.grid(for: region, in: image)
-            guard let sample = TriggerSampler.sample(image, rect: region,
-                                                     columns: grid.columns, rows: grid.rows) else {
-                Toast.showHint(title: text("editor.capture.failed", "Couldn't capture the game window"))
-                return
+        referenceImages(count: 3) { images in
+            guard let first = images.first else { return }
+            let grid = DetectorSampler.grid(for: region, in: first)
+            let samples = images.compactMap {
+                DetectorSampler.sample($0, rect: region, columns: grid.columns, rows: grid.rows)
             }
-            KeymapBindings.shared.addTrigger(ScreenTrigger(
-                id: UUID().uuidString, keymap: name,
-                originX: Double(region.minX), originY: Double(region.minY),
-                width: Double(region.width), height: Double(region.height),
-                columns: grid.columns, rows: grid.rows, sample: sample, match: .normal))
+            guard !samples.isEmpty else { return }
+            let suggestion = String(format: text("editor.detector.defaultName", "Detector %ld"),
+                                    KeymapBindings.shared.detectors.count + 1)
+            self.promptName(title: text("editor.detector.nameTitle", "Name This Detector"), initial: suggestion,
+                            action: text("editor.detector.save", "Save"), cleanName: false) { name in
+                KeymapBindings.shared.addDetector(ScreenDetector(
+                    id: UUID().uuidString, name: name,
+                    originX: Double(region.minX), originY: Double(region.minY),
+                    width: Double(region.width), height: Double(region.height),
+                    columns: grid.columns, rows: grid.rows, samples: samples, match: .normal,
+                    keymap: nil, showsPointer: nil))
+                self.refreshState()
+                self.updateDetectorOverlay()
+                Toast.showHint(title: String(format: text("editor.detector.added", "“%@” added"), name),
+                               text: [text("editor.detector.added.text",
+                                           "Choose what it does under Screen Detection, or pick it under Active "
+                                           + "for an element.")])
+            }
+        }
+    }
+
+    /// Another reference capture, ideally with different game world behind the UI
+    func addDetectorSample(id: String) {
+        guard let detector = KeymapBindings.shared.detector(id: id) else { return }
+        referenceImages(count: 1) { images in
+            guard let image = images.first,
+                  let sample = DetectorSampler.sample(image, rect: detector.rect,
+                                                      columns: detector.columns, rows: detector.rows) else { return }
+            KeymapBindings.shared.updateDetector(id: id) { detector in
+                detector.samples = Array((detector.samples + [sample]).suffix(EditorController.maxSamples))
+            }
             self.refreshState()
-            self.updateTriggerOverlay()
-            Toast.showHint(title: text("editor.trigger.added", "Screen trigger added"),
-                           text: [String(format: text("editor.trigger.added.text",
-                                                      "While this part of the screen looks like it does now, "
-                                                      + "“%@” is used."), name)])
-        }
-
-        // With a snapshot showing, the trigger is made from the snapshot
-        if let snapshot = shownSnapshot {
-            makeTrigger(snapshot)
-        } else {
-            captureGame(maxWidth: TriggerSampler.captureWidth) { image in
-                if let image = image {
-                    makeTrigger(image)
-                }
-            }
+            Toast.showHint(title: text("editor.detector.sampleAdded", "Capture added"))
         }
     }
 
-    func deleteTrigger(id: String) {
-        KeymapBindings.shared.removeTrigger(id: id)
+    func renameDetector(id: String) {
+        guard let detector = KeymapBindings.shared.detector(id: id) else { return }
+        promptName(title: text("editor.detector.renameTitle", "Rename Detector"), initial: detector.name,
+                   action: text("editor.detector.rename", "Rename"), cleanName: false) { name in
+            KeymapBindings.shared.updateDetector(id: id) { $0.name = name }
+            self.refreshState()
+            self.updateDetectorOverlay()
+        }
+    }
+
+    func deleteDetector(id: String) {
+        KeymapBindings.shared.removeDetector(id: id)
+        // Elements on screen that depended on it work always again
+        for control in controls where control.activeWhen == id {
+            control.setActiveWhen(nil)
+        }
         refreshState()
-        updateTriggerOverlay()
+        updateDetectorOverlay()
     }
 
-    func setTriggerMatch(_ match: ScreenTrigger.Match, id: String) {
-        KeymapBindings.shared.setMatch(match, forTrigger: id)
+    func setDetectorKeymap(id: String, keymap name: String?) {
+        KeymapBindings.shared.updateDetector(id: id) { $0.keymap = name }
         refreshState()
     }
 
-    /// Compares each trigger with the game screen now, or with the snapshot if it's showing
-    func checkTriggers() {
-        let triggers = state.triggers
-        let compare: (CGImage) -> Void = { image in
-            guard let image = TriggerSampler.normalized(image) else { return }
-            var differences: [String: Double] = [:]
-            for trigger in triggers {
-                differences[trigger.id] = TriggerSampler.difference(of: trigger, in: image)
-            }
-            self.state.triggerDifferences = differences
-        }
-        if let snapshot = shownSnapshot {
-            compare(snapshot)
-        } else {
-            captureGame(maxWidth: TriggerSampler.captureWidth) { image in
-                if let image = image {
-                    compare(image)
-                }
-            }
+    func setDetectorMatch(id: String, match: ScreenDetector.Match) {
+        KeymapBindings.shared.updateDetector(id: id) { $0.match = match }
+        refreshState()
+    }
+
+    func setDetectorShowsPointer(id: String, _ enabled: Bool) {
+        KeymapBindings.shared.updateDetector(id: id) { $0.showsPointer = enabled ? true : nil }
+        refreshState()
+    }
+
+    /// Checks every detector against the game screen now, or against the snapshot if it's showing
+    func checkDetectors() {
+        let detectors = KeymapBindings.shared.detectors
+        referenceImages(count: 1) { images in
+            guard let image = images.first else { return }
+            self.state.detectorScores = ScreenDetection.shared.references.scores(detectors, in: image)
         }
     }
 
-    func updateTriggerOverlay() {
+    func updateDetectorOverlay() {
         triggerOverlay?.removeFromSuperview()
         triggerOverlay = nil
+        let detectors = KeymapBindings.shared.detectors
         guard let window = editorWindow, let root = window.rootViewController?.view,
-              !state.triggers.isEmpty else { return }
+              !detectors.isEmpty else { return }
         let overlay = UIView(frame: window.bounds)
         overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         overlay.isUserInteractionEnabled = false
         let bounds = window.bounds
-        for (index, trigger) in state.triggers.enumerated() {
-            let rect = CGRect(x: trigger.originX * bounds.width, y: trigger.originY * bounds.height,
-                              width: trigger.width * bounds.width, height: trigger.height * bounds.height)
+        for detector in detectors {
+            let rect = CGRect(x: detector.originX * bounds.width, y: detector.originY * bounds.height,
+                              width: detector.width * bounds.width, height: detector.height * bounds.height)
             let outline = CAShapeLayer()
             outline.path = UIBezierPath(rect: rect).cgPath
             outline.strokeColor = UIColor.systemYellow.cgColor
@@ -295,7 +370,7 @@ extension EditorController {
             overlay.layer.addSublayer(outline)
 
             let label = UILabel()
-            label.text = " " + String(format: text("editor.trigger.name", "Trigger %ld"), index + 1) + " "
+            label.text = " \(detector.name) "
             label.font = .systemFont(ofSize: 11, weight: .semibold)
             label.textColor = .black
             label.backgroundColor = .systemYellow
@@ -327,8 +402,8 @@ final class RegionSelectView: UIView {
         layer.addSublayer(outline)
 
         instructions.text = "  " + text("editor.trigger.instructions",
-                                         "Drag a box around something that's only on screen when this keymap "
-                                         + "should be used") + "  "
+                                         "Drag a box tightly around a piece of UI that's only on screen in this "
+                                         + "situation") + "  "
         instructions.font = .systemFont(ofSize: 13, weight: .semibold)
         instructions.textColor = .white
         instructions.backgroundColor = UIColor.black.withAlphaComponent(0.7)

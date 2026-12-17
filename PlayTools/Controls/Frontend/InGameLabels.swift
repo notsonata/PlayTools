@@ -27,8 +27,15 @@ final class InGameLabels {
         let center: CGPoint
         /// Element diameter, to put the text under it
         let size: CGFloat
-        /// Text centred on the point (joystick directions) instead of under a dot
+        /// Text centred on the point (joystick directions, text labels) instead of under a dot
         let centred: Bool
+        /// Bigger text, for text labels
+        var fontSize: CGFloat = 11
+    }
+
+    /// Font size of a text label: follows its size, within reason
+    static func textLabelFontSize(_ size: CGFloat) -> CGFloat {
+        min(max(size.absoluteSize * 0.35, 10), 48)
     }
 
     private var overlay: UIView?
@@ -78,27 +85,37 @@ final class InGameLabels {
 
     private static func items(in data: KeymappingData) -> [Item] {
         var items: [Item] = []
-        func shown(_ display: ElementDisplay?) -> Bool { display?.inGame ?? false }
+        // Shown while playing, and its detector (if it has one) is on screen
+        func shown(_ display: ElementDisplay?, _ condition: String?) -> Bool {
+            guard display?.inGame ?? false else { return false }
+            // A detector deleted since counts as always
+            guard let id = condition, KeymapBindings.shared.detector(id: id) != nil else { return true }
+            return ScreenDetection.shared.isDetected(id)
+        }
         func point(_ transform: KeyModelTransform) -> CGPoint {
             CGPoint(x: transform.xCoord.absoluteX, y: transform.yCoord.absoluteY)
         }
 
-        for button in data.buttonModels where shown(button.display) {
+        for button in data.buttonModels where shown(button.display, button.activeWhen) {
             let extra = button.behavior?.label ?? ""
             items.append(Item(text: extra.isEmpty ? button.keyName : "\(button.keyName) \(extra)",
                               center: point(button.transform), size: button.transform.size.absoluteSize,
                               centred: false))
         }
-        for button in data.draggableButtonModels where shown(button.display) {
+        for button in data.draggableButtonModels where shown(button.display, button.activeWhen) {
             items.append(Item(text: KeyCodeNames.keyCodes[button.keyCode] ?? button.keyName,
                               center: point(button.transform), size: button.transform.size.absoluteSize,
                               centred: false))
         }
-        for camera in data.mouseAreaModel where shown(camera.display) {
+        for camera in data.mouseAreaModel where shown(camera.display, camera.activeWhen) {
             items.append(Item(text: camera.keyName, center: point(camera.transform),
                               size: camera.transform.size.absoluteSize, centred: false))
         }
-        for stick in data.joystickModel where shown(stick.display) {
+        for label in data.labelModels ?? [] where shown(label.display, label.activeWhen) {
+            items.append(Item(text: label.text, center: point(label.transform), size: 0, centred: true,
+                              fontSize: textLabelFontSize(label.transform.size)))
+        }
+        for stick in data.joystickModel where shown(stick.display, stick.activeWhen) {
             let center = point(stick.transform)
             let size = stick.transform.size.absoluteSize
             if JoystickModel.isAnalog(stick) {
@@ -121,7 +138,7 @@ final class InGameLabels {
     private static func addViews(for item: Item, to window: UIView) {
         let caption = UILabel()
         caption.text = " \(item.text) "
-        caption.font = .systemFont(ofSize: 11, weight: .semibold)
+        caption.font = .systemFont(ofSize: item.fontSize, weight: .semibold)
         caption.textColor = .white
         caption.backgroundColor = UIColor.black.withAlphaComponent(0.55)
         caption.layer.cornerRadius = 4
