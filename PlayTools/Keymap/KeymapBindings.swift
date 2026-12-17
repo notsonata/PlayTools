@@ -14,10 +14,20 @@ struct KeymapBindingsData: Codable {
     var switchKeys: [String: String] = [:]
     /// Keymap name -> key name that switches to it while held
     var holdKeys: [String: String] = [:]
-    /// Screen regions that switch keymaps automatically. Optional so older files still load.
-    var triggers: [ScreenTrigger]?
-    /// Whether screen triggers are used. Missing means on.
+    /// Screen-trigger format before detectors: read once and turned into detectors
+    var triggers: [LegacyScreenTrigger]?
+    /// Whether screen detection is used. Missing means on.
     var autoSwitch: Bool?
+    /// Parts of the screen to watch. Optional so older files still load.
+    var detectors: [ScreenDetector]?
+    var pointer: PointerSettings?
+}
+
+struct PointerSettings: Codable, Equatable {
+    /// Option shows and hides the pointer. Missing means yes.
+    var optionToggles: Bool?
+    /// Key held to show the pointer: command, control, shift or off. Missing uses the PlayCover setting.
+    var holdKey: String?
 }
 
 final class KeymapBindings {
@@ -43,6 +53,23 @@ final class KeymapBindings {
 
     private init() {
         data = KeymapBindings.load()
+        migrateTriggers()
+    }
+
+    /// Screen triggers from before detectors become detectors that switch to their keymap
+    private func migrateTriggers() {
+        guard let triggers = data.triggers, !triggers.isEmpty else { return }
+        var detectors = data.detectors ?? []
+        for (index, trigger) in triggers.enumerated() where !detectors.contains(where: { $0.id == trigger.id }) {
+            detectors.append(ScreenDetector(
+                id: trigger.id, name: "\(trigger.keymap) \(index + 1)",
+                originX: trigger.originX, originY: trigger.originY, width: trigger.width, height: trigger.height,
+                columns: trigger.columns, rows: trigger.rows, samples: [trigger.sample], match: .normal,
+                keymap: trigger.keymap, showsPointer: nil))
+        }
+        data.detectors = detectors
+        data.triggers = nil
+        save()
     }
 
     // MARK: - Assigning keys
@@ -84,11 +111,15 @@ final class KeymapBindings {
         data.holdKeys[keymapName]
     }
 
-    // MARK: - Screen triggers
+    // MARK: - Screen detectors
 
-    var allTriggers: [ScreenTrigger] { data.triggers ?? [] }
+    var detectors: [ScreenDetector] { data.detectors ?? [] }
 
-    var autoSwitchEnabled: Bool {
+    func detector(id: String) -> ScreenDetector? {
+        detectors.first { $0.id == id }
+    }
+
+    var detectionEnabled: Bool {
         get { data.autoSwitch ?? true }
         set {
             data.autoSwitch = newValue
@@ -99,30 +130,38 @@ final class KeymapBindings {
     /// True while a hold key is held, so automatic switching leaves the keymap alone
     var isHolding: Bool { activeHold != nil }
 
-    func triggers(for keymapName: String) -> [ScreenTrigger] {
-        allTriggers.filter { $0.keymap == keymapName }
-    }
-
-    func addTrigger(_ trigger: ScreenTrigger) {
-        data.triggers = allTriggers + [trigger]
+    func addDetector(_ detector: ScreenDetector) {
+        data.detectors = detectors + [detector]
         save()
     }
 
-    func removeTrigger(id: String) {
-        data.triggers = allTriggers.filter { $0.id != id }
+    func removeDetector(id: String) {
+        data.detectors = detectors.filter { $0.id != id }
         save()
     }
 
-    func setMatch(_ match: ScreenTrigger.Match, forTrigger id: String) {
-        data.triggers = allTriggers.map { trigger in
-            var trigger = trigger
-            if trigger.id == id {
-                trigger.match = match
+    func updateDetector(id: String, _ change: (inout ScreenDetector) -> Void) {
+        data.detectors = detectors.map { detector in
+            var detector = detector
+            if detector.id == id {
+                change(&detector)
             }
-            return trigger
+            return detector
         }
         save()
     }
+
+    // MARK: - Pointer
+
+    var pointer: PointerSettings {
+        get { data.pointer ?? PointerSettings() }
+        set {
+            data.pointer = newValue
+            save()
+        }
+    }
+
+    var optionTogglesPointer: Bool { pointer.optionToggles ?? true }
 
     func clear(_ target: CaptureTarget, for keymapName: String) {
         switch target {
@@ -136,12 +175,12 @@ final class KeymapBindings {
     func renameKeymap(from oldName: String, to newName: String) {
         data.switchKeys[newName] = data.switchKeys.removeValue(forKey: oldName)
         data.holdKeys[newName] = data.holdKeys.removeValue(forKey: oldName)
-        data.triggers = data.triggers?.map { trigger in
-            var trigger = trigger
-            if trigger.keymap == oldName {
-                trigger.keymap = newName
+        data.detectors = data.detectors?.map { detector in
+            var detector = detector
+            if detector.keymap == oldName {
+                detector.keymap = newName
             }
-            return trigger
+            return detector
         }
         save()
     }
@@ -149,7 +188,14 @@ final class KeymapBindings {
     func removeKeymap(_ name: String) {
         data.switchKeys[name] = nil
         data.holdKeys[name] = nil
-        data.triggers = data.triggers?.filter { $0.keymap != name }
+        // Detectors stay: they may still show the pointer or enable elements
+        data.detectors = data.detectors?.map { detector in
+            var detector = detector
+            if detector.keymap == name {
+                detector.keymap = nil
+            }
+            return detector
+        }
         save()
     }
 

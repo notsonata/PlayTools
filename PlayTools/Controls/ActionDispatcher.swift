@@ -31,9 +31,47 @@ public class ActionDispatcher {
         })
     )
 
+    /// Screen detector the element being built depends on: its handlers only run while it's on screen
+    static private var buildingCondition: String?
+    /// Direction keys with an element that depends on a detector, so others on the same key are kept
+    static private var conditionalDirectionKeys = Set<String>()
+
+    /// A detector deleted since counts as always
+    static private func existingDetector(_ id: String?) -> String? {
+        guard let id = id, KeymapBindings.shared.detector(id: id) != nil else { return nil }
+        return id
+    }
+
+    static private func conditioned(_ handler: @escaping (Bool) -> Void) -> (Bool) -> Void {
+        guard let id = buildingCondition else { return handler }
+        var down = false
+        return { pressed in
+            if pressed {
+                guard ScreenDetection.shared.isDetected(id) else { return }
+                down = true
+                handler(true)
+            } else if down {
+                // A press that began while it was on screen is always released
+                down = false
+                handler(false)
+            }
+        }
+    }
+
+    static private func conditioned(_ handler: @escaping (CGFloat, CGFloat) -> Void) -> (CGFloat, CGFloat) -> Void {
+        guard let id = buildingCondition else { return handler }
+        return { deltaX, deltaY in
+            if ScreenDetection.shared.isDetected(id) {
+                handler(deltaX, deltaY)
+            }
+        }
+    }
+
     static private func clear() {
         invalidateActions()
         actions = []
+        buildingCondition = nil
+        conditionalDirectionKeys = []
         buttonHandlers.removeAll(keepingCapacity: true)
         directionPadHandlers.forEach({ handlers in
             handlers.forEach({ handler in
@@ -68,18 +106,22 @@ public class ActionDispatcher {
         }
 
         for button in keymap.currentKeymap.buttonModels {
+            buildingCondition = existingDetector(button.activeWhen)
             actions.append(ButtonAction.make(data: button))
         }
 
         for draggableButton in keymap.currentKeymap.draggableButtonModels {
+            buildingCondition = existingDetector(draggableButton.activeWhen)
             actions.append(DraggableButtonAction(data: draggableButton))
         }
 
         for mouse in keymap.currentKeymap.mouseAreaModel {
+            buildingCondition = existingDetector(mouse.activeWhen)
             actions.append(CameraAction(data: mouse))
         }
 
         for joystick in keymap.currentKeymap.joystickModel {
+            buildingCondition = existingDetector(joystick.activeWhen)
             // Left Thumbstick, Right Thumbstick, Mouse
             if JoystickModel.isAnalog(joystick) {
                 actions.append(ContinuousJoystickAction(data: joystick))
@@ -87,6 +129,7 @@ public class ActionDispatcher {
                 actions.append(JoystickAction(data: joystick))
             }
         }
+        buildingCondition = nil
         // `cursorHideNecessary` is used to disable `option` toggle when there is no mouse mapping
         // but in the case this new feature disabled, `option` should always function.
         // this variable is set here to be checked for mouse mapping later.
@@ -105,15 +148,29 @@ public class ActionDispatcher {
         if buttonHandlers[key] == nil {
             buttonHandlers[key] = []
         }
-        buttonHandlers[key]!.append(handler)
+        buttonHandlers[key]!.append(conditioned(handler))
     }
 
     static public func register(key: String,
                                 handler: @escaping (CGFloat, CGFloat) -> Void,
                                 priority: ActionDispatchPriority = .DEFAULT) {
-        let atomicHandler = directionPadHandlers[priority.rawValue].first(where: { handler in
+        var handler = conditioned(handler)
+        let existing = directionPadHandlers[priority.rawValue].first(where: { handler in
             handler.load(ordering: .relaxed).key == key
-        }) ??
+        })
+        // Elements on the same key that depend on detectors take turns instead of replacing each other
+        if let existing = existing, buildingCondition != nil || conditionalDirectionKeys.contains(key) {
+            let previous = existing.load(ordering: .relaxed).handle
+            let mine = handler
+            handler = { deltaX, deltaY in
+                previous(deltaX, deltaY)
+                mine(deltaX, deltaY)
+            }
+        }
+        if buildingCondition != nil {
+            conditionalDirectionKeys.insert(key)
+        }
+        let atomicHandler = existing ??
         directionPadHandlers[priority.rawValue].first(where: { handler in
             handler.load(ordering: .relaxed).key.isEmpty
         })

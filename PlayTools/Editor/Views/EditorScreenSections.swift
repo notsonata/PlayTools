@@ -2,15 +2,15 @@
 //  EditorScreenSections.swift
 //  PlayTools
 //
-//  Panel sections for how the editor shows the game (labels, snapshot) and for automatic
-//  keymap switching with screen triggers.
+//  Panel sections for screen detection, the pointer, and how the editor shows the game
+//  (snapshot, labels while playing).
 //
 
 import SwiftUI
 
 // PlayTools has its own `Button` (a keymap element), so SwiftUI's is always written in full here
 
-/// Labels instead of circles, and a frozen snapshot of the game to lay buttons out on
+/// A snapshot of the game to lay buttons out on, and the switch for labels while playing
 struct EditorViewSection: View {
     @ObservedObject var state: EditorState
 
@@ -19,8 +19,6 @@ struct EditorViewSection: View {
             Toggle(text("editor.view.inGameLabels", "Show labels while playing"), isOn: Binding(
                 get: { state.inGameLabels },
                 set: { editor.setInGameLabels($0) }))
-            hint(text("editor.view.inGameLabels.help",
-                      "Select an element to give it a label in the editor, while playing, or both."))
 
             HStack(spacing: 6) {
                 SwiftUI.Button {
@@ -55,27 +53,27 @@ struct EditorViewSection: View {
     }
 }
 
-/// Screen triggers that switch to the current keymap automatically
-struct EditorAutoSwitchSection: View {
+/// Parts of the screen to watch, and what each one does while it's on screen
+struct EditorDetectionSection: View {
     @ObservedObject var state: EditorState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Toggle(isOn: Binding(get: { state.autoSwitch }, set: { editor.setAutoSwitch($0) })) {
-                Text(text("editor.auto.title", "Switch keymaps automatically"))
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: Binding(get: { state.detectionEnabled }, set: { editor.setDetectionEnabled($0) })) {
+                Text(text("editor.detection.title", "Screen Detection"))
                     .font(.headline)
             }
 
-            if state.triggers.isEmpty {
-                hint(String(format: text("editor.auto.empty",
-                                         "Add a screen trigger: drag a box around something that's only on screen "
-                                         + "when “%@” should be used, like a combat skill bar. When it's gone, "
-                                         + "the keymap from before comes back."), state.currentKeymap))
+            if state.detectors.isEmpty {
+                hint(text("editor.detection.empty",
+                          "A detector watches a piece of game UI that's only on screen in one situation, like the "
+                          + "combat skill bar or a cutscene's skip button. While it's on screen it can switch "
+                          + "keymaps, show the pointer, or turn on elements whose Active is set to it."))
             } else {
-                hint(String(format: text("editor.auto.list",
-                                         "“%@” is used while any of these looks like it did:"), state.currentKeymap))
-                ForEach(Array(state.triggers.enumerated()), id: \.element.id) { index, trigger in
-                    TriggerRow(index: index, trigger: trigger, difference: state.triggerDifferences[trigger.id])
+                ForEach(state.detectors, id: \.id) { detector in
+                    DetectorRow(detector: detector, keymaps: state.keymapNames,
+                                score: state.detectorScores[detector.id])
+                    Divider()
                 }
             }
 
@@ -84,66 +82,133 @@ struct EditorAutoSwitchSection: View {
                     Text(text("editor.auto.dragging", "Drag a box on the screen…"))
                         .foregroundColor(.accentColor)
                     Spacer()
-                    SwiftUI.Button(text("editor.cancel", "Cancel")) { editor.cancelTriggerSelection() }
+                    SwiftUI.Button(text("editor.cancel", "Cancel")) { editor.cancelDetectorSelection() }
                 }
             } else {
                 HStack(spacing: 6) {
                     SwiftUI.Button {
-                        editor.beginTriggerSelection()
+                        editor.beginDetectorSelection()
                     } label: {
-                        Label(text("editor.auto.add", "Add Screen Trigger"), systemImage: "viewfinder")
+                        Label(text("editor.detection.add", "Add Detector"), systemImage: "viewfinder")
                     }
                     .disabled(state.capturing)
-                    if !state.triggers.isEmpty {
-                        SwiftUI.Button(text("editor.auto.check", "Check Now")) { editor.checkTriggers() }
+                    if !state.detectors.isEmpty {
+                        SwiftUI.Button(text("editor.auto.check", "Check Now")) { editor.checkDetectors() }
                             .disabled(state.capturing)
                     }
                 }
             }
 
-            if state.showingSnapshot {
-                hint(text("editor.auto.snapshot", "New triggers and checks use the snapshot, not the live game."))
-            }
+            hint(state.showingSnapshot
+                 ? text("editor.detection.snapshot", "New detectors, captures and checks use the snapshot.")
+                 : text("editor.detection.tips",
+                        "Box the UI tightly, with as little game world as you can. Three captures are taken a "
+                        + "moment apart; for more, use Add Capture when the world behind looks different."))
         }
         .buttonStyle(.bordered)
     }
 }
 
-private struct TriggerRow: View {
-    let index: Int
-    let trigger: ScreenTrigger
-    let difference: Double?
+private struct DetectorRow: View {
+    let detector: ScreenDetector
+    let keymaps: [String]
+    let score: DetectorMatcher.Score?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(String(format: text("editor.trigger.name", "Trigger %ld"), index + 1))
+                Text(detector.name)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
                 Spacer()
-                Picker("", selection: Binding(
-                    get: { trigger.match ?? .normal },
-                    set: { editor.setTriggerMatch($0, id: trigger.id) })) {
-                    Text(text("editor.trigger.strict", "Exact")).tag(ScreenTrigger.Match.strict)
-                    Text(text("editor.trigger.normal", "Normal")).tag(ScreenTrigger.Match.normal)
-                    Text(text("editor.trigger.loose", "Loose")).tag(ScreenTrigger.Match.loose)
-                }
-                .pickerStyle(.menu)
-                .fixedSize()
-                SwiftUI.Button {
-                    editor.deleteTrigger(id: trigger.id)
+                Menu {
+                    SwiftUI.Button(text("editor.detector.renameMenu", "Rename…")) {
+                        editor.renameDetector(id: detector.id)
+                    }
+                    SwiftUI.Button(String(format: text("editor.detector.addCapture", "Add Capture (%ld so far)"),
+                                          detector.samples.count)) {
+                        editor.addDetectorSample(id: detector.id)
+                    }
+                    Divider()
+                    SwiftUI.Button(role: .destructive) {
+                        editor.deleteDetector(id: detector.id)
+                    } label: {
+                        Text(text("editor.detector.delete", "Delete"))
+                    }
                 } label: {
-                    Image(systemName: "trash")
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+            }
+
+            Picker(text("editor.detector.keymap", "Switches to"), selection: Binding(
+                get: { detector.keymap ?? "" },
+                set: { editor.setDetectorKeymap(id: detector.id, keymap: $0.isEmpty ? nil : $0) })) {
+                Text(text("editor.detector.noKeymap", "No keymap")).tag("")
+                ForEach(keymaps, id: \.self) { name in
+                    Text(name).tag(name)
                 }
             }
-            if let difference = difference {
-                let matches = difference <= trigger.tolerance
-                Label(String(format: matches
-                             ? text("editor.trigger.matches", "Matches now (%ld%% different)")
-                             : text("editor.trigger.noMatch", "Doesn't match now (%ld%% different)"),
-                             Int((difference * 100).rounded())),
-                      systemImage: matches ? "checkmark.circle.fill" : "xmark.circle")
-                    .font(.caption)
-                    .foregroundColor(matches ? .green : .secondary)
+            .pickerStyle(.menu)
+
+            Picker(text("editor.detector.match", "Match"), selection: Binding(
+                get: { detector.match ?? .normal },
+                set: { editor.setDetectorMatch(id: detector.id, match: $0) })) {
+                Text(text("editor.trigger.strict", "Exact")).tag(ScreenDetector.Match.strict)
+                Text(text("editor.trigger.normal", "Normal")).tag(ScreenDetector.Match.normal)
+                Text(text("editor.trigger.loose", "Loose")).tag(ScreenDetector.Match.loose)
             }
+            .pickerStyle(.segmented)
+
+            if let score = score {
+                Label(String(format: score.matches
+                             ? text("editor.detector.onScreen", "On screen now (%ld%% different)")
+                             : text("editor.detector.offScreen", "Not on screen now (%ld%% different)"),
+                             Int((score.difference * 100).rounded())),
+                      systemImage: score.matches ? "checkmark.circle.fill" : "xmark.circle")
+                    .font(.caption)
+                    .foregroundColor(score.matches ? .green : .secondary)
+            }
+        }
+    }
+}
+
+/// Everything about the pointer: the toggle key, the hold key, and showing it automatically
+struct EditorPointerSection: View {
+    @ObservedObject var state: EditorState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(text("editor.pointer.title", "Pointer"))
+                .font(.headline)
+
+            Toggle(text("editor.pointer.option", "Option (⌥) shows and hides it"), isOn: Binding(
+                get: { state.pointer.optionToggles ?? true },
+                set: { editor.setOptionTogglesPointer($0) }))
+
+            Picker(text("editor.pointer.hold", "Show while holding"), selection: Binding(
+                get: { state.pointer.holdKey ?? state.defaultPointerHoldKey },
+                set: { editor.setPointerHoldKey($0) })) {
+                Text(text("settings.cursorPeek.command", "Command")).tag("command")
+                Text(text("settings.cursorPeek.control", "Control")).tag("control")
+                Text(text("settings.cursorPeek.shift", "Shift")).tag("shift")
+                Text(text("settings.cursorPeek.off", "Off")).tag("off")
+            }
+            .pickerStyle(.menu)
+
+            Text(text("editor.pointer.auto", "Show it automatically while on screen:"))
+            if state.detectors.isEmpty {
+                hint(text("editor.pointer.auto.empty",
+                          "Add a detector under Screen Detection first, for example on a cutscene's skip button."))
+            } else {
+                ForEach(state.detectors, id: \.id) { detector in
+                    Toggle(detector.name, isOn: Binding(
+                        get: { detector.showsPointer ?? false },
+                        set: { editor.setDetectorShowsPointer(id: detector.id, $0) }))
+                }
+            }
+            hint(text("editor.pointer.help", "These apply to every keymap of this game."))
         }
     }
 }

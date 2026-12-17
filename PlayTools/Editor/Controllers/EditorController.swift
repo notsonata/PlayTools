@@ -202,12 +202,13 @@ class EditorController {
         state.canUndo = !undoStack.isEmpty
         state.selection = selectionInfo()
         state.inGameLabels = InGameLabels.enabled
-        state.autoSwitch = KeymapBindings.shared.autoSwitchEnabled
-        let triggers = KeymapBindings.shared.triggers(for: name)
-        if triggers != state.triggers {
-            state.triggers = triggers
-            state.triggerDifferences = [:]
+        state.detectionEnabled = KeymapBindings.shared.detectionEnabled
+        let detectors = KeymapBindings.shared.detectors
+        if detectors != state.detectors {
+            state.detectors = detectors
         }
+        state.pointer = KeymapBindings.shared.pointer
+        state.defaultPointerHoldKey = PlaySettings.shared.cursorPeekKey as String
         state.hasSnapshot = FileManager.default.fileExists(atPath: EditorController.snapshotURL(for: name).path)
     }
 
@@ -216,6 +217,7 @@ class EditorController {
         let display = focusedControl?.display
         info.label = display?.label ?? false
         info.labelInGame = display?.inGame ?? false
+        info.activeWhen = focusedControl?.activeWhen
         return info
     }
 
@@ -243,6 +245,8 @@ class EditorController {
         case let model as DraggableButtonModel:
             return EditorSelection(kind: .dragButton, keyName: model.data.keyName,
                                    dragKey: model.childButton?.data.keyName, size: model.data.transform.size)
+        case let model as TextLabelModel:
+            return EditorSelection(kind: .text, keyName: "", size: model.data.transform.size, text: model.data.text)
         case let model as MouseAreaModel:
             return EditorSelection(kind: .camera, keyName: model.data.keyName, size: model.data.transform.size,
                                    cameraSensitivity: model.data.sensitivity,
@@ -382,8 +386,13 @@ class EditorController {
 
     func add(_ kind: EditorAddKind) {
         guard editorMode else { return }
-        recordUndo()
         let point = insertionPoint ?? CGPoint(x: screen.width / 2, y: screen.height / 2)
+        // A text label asks for its text first, and is added (and undoable) once it has one
+        if kind == .text {
+            addTextLabel(point)
+            return
+        }
+        recordUndo()
         switch kind {
         case .button:
             addLMB(point)
@@ -396,6 +405,8 @@ class EditorController {
             addMouseArea(point)
         case .dragButton:
             addDraggableButton(point, GCKeyCode.keyQ.rawValue)
+        case .text:
+            break
         }
         refreshState()
         Toast.showHint(title: NSLocalizedString("hint.pressKeyToBind", tableName: "Playtools",
@@ -481,6 +492,34 @@ class EditorController {
         }
     }
 
+    /// Asks for the text, then adds a text label shown in the editor and while playing
+    private func addTextLabel(_ point: CGPoint) {
+        promptName(title: "New Text Label", initial: "", action: "Add", cleanName: false) { text in
+            self.recordUndo()
+            self.addControlToView(control: TextLabelModel(data: TextLabel(
+                text: text,
+                transform: KeyModelTransform(size: 3, xCoord: point.x.relativeX, yCoord: point.y.relativeY),
+                display: ElementDisplay(label: true, inGame: true))))
+            self.refreshState()
+        }
+    }
+
+    func promptEditText() {
+        guard let label = focusedControl as? TextLabelModel else { return }
+        promptName(title: "Edit Text", initial: label.data.text, action: "Save", cleanName: false) { text in
+            self.recordUndo()
+            label.setText(text)
+            self.refreshState()
+        }
+    }
+
+    func setActiveWhen(_ id: String?) {
+        guard let control = focusedControl else { return }
+        recordUndo()
+        control.setActiveWhen(id)
+        refreshState()
+    }
+
     // MARK: - Showing and saving elements
 
     func showButtons(_ data: KeymappingData = keymap.currentKeymap) {
@@ -502,6 +541,9 @@ class EditorController {
             let ctrl = ButtonModel(data: button)
             addControlToView(control: ctrl)
         }
+        for label in data.labelModels ?? [] {
+            addControlToView(control: TextLabelModel(data: label))
+        }
     }
 
     /// The layout as it is on screen now
@@ -516,6 +558,8 @@ class EditorController {
                 keymapData.draggableButtonModels.append(model.save())
             case let model as MouseAreaModel:
                 keymapData.mouseAreaModel.append(model.save())
+            case let model as TextLabelModel:
+                keymapData.labelModels = (keymapData.labelModels ?? []) + [model.save()]
             case let model as ButtonModel:
                 keymapData.buttonModels.append(model.save())
             default:
@@ -632,8 +676,9 @@ extension EditorController {
         refreshScreenTools()
     }
 
-    private func promptName(title: String, initial: String, action: String,
-                            completion: @escaping (String) -> Void) {
+    /// Asks for a name or text. `cleanName` makes it usable as a file name, for keymaps.
+    func promptName(title: String, initial: String, action: String, cleanName: Bool = true,
+                    completion: @escaping (String) -> Void) {
         guard let root = editorWindow?.rootViewController else { return }
         let alert = UIAlertController(title: title, message: nil, preferredStyle: .alert)
         alert.addTextField { field in
@@ -645,11 +690,13 @@ extension EditorController {
         alert.addAction(UIAlertAction(title: action, style: .default) { _ in
             self.isTyping = false
             let raw = alert.textFields?.first?.text ?? ""
-            // Keymap names are file names
-            let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                .replacingOccurrences(of: "/", with: "-")
-                .replacingOccurrences(of: ":", with: "-")
-                .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            var name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if cleanName {
+                // Keymap names are file names
+                name = name.replacingOccurrences(of: "/", with: "-")
+                    .replacingOccurrences(of: ":", with: "-")
+                    .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            }
             if !name.isEmpty {
                 completion(name)
             }

@@ -57,6 +57,8 @@ class Element: UIButton {
 
     /// Joystick directions and drag keys sit inside their parent
     private var isChild: Bool { model is ChildButtonModel }
+    /// A text label is only its text, centred
+    private var isText: Bool { model is TextLabelModel }
 
     /// Shown as a small dot with the key name under it instead of a filled circle,
     /// so the game stays visible while editing. Set per element.
@@ -67,7 +69,8 @@ class Element: UIButton {
         backgroundColor = labels ? .clear : UIColor.gray.withAlphaComponent(0.8)
         setTitleColor(labels ? .clear : .white, for: .normal)
         caption.isHidden = !labels
-        dot.isHidden = !labels || isChild
+        dot.isHidden = !labels || isChild || isText
+        caption.font = .systemFont(ofSize: isText ? min(max(bounds.width * 0.35, 10), 48) : 11, weight: .semibold)
         clipsToBounds = !labels && !(self is JoystickElement)
         applyBorder()
         setNeedsLayout()
@@ -86,7 +89,7 @@ class Element: UIButton {
         let size = caption.sizeThatFits(CGSize(width: 200, height: 40))
         let width = size.width + 4
         let height = size.height + 2
-        if isChild {
+        if isChild || isText {
             // Inside a joystick or drag button, the label sits where the key is
             caption.frame = CGRect(x: bounds.midX - width / 2, y: bounds.midY - height / 2,
                                    width: width, height: height)

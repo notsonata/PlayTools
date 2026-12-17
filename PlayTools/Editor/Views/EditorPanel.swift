@@ -14,7 +14,7 @@ import SwiftUI
 /// What the panel shows about the selected element
 struct EditorSelection: Equatable {
     enum Kind {
-        case button, joystick, camera, dragButton
+        case button, joystick, camera, dragButton, text
     }
 
     var kind: Kind
@@ -38,10 +38,14 @@ struct EditorSelection: Equatable {
     var label = false
     /// Its label is shown while playing
     var labelInGame = false
+    /// Text label: its text
+    var text: String?
+    /// Screen detector it depends on, or nil for always
+    var activeWhen: String?
 }
 
 enum EditorAddKind {
-    case button, swipe, joystick, camera, dragButton
+    case button, swipe, joystick, camera, dragButton, text
 }
 
 final class EditorState: ObservableObject {
@@ -59,12 +63,16 @@ final class EditorState: ObservableObject {
     @Published var inGameLabels = InGameLabels.enabled
     @Published var hasSnapshot = false
     @Published var showingSnapshot = false
-    @Published var autoSwitch = true
-    /// Screen triggers of the current keymap
-    @Published var triggers: [ScreenTrigger] = []
-    /// Trigger id -> how different its region looks now, from the last check
-    @Published var triggerDifferences: [String: Double] = [:]
+    @Published var detectionEnabled = true
+    /// All of this game's screen detectors
+    @Published var detectors: [ScreenDetector] = []
+    /// Detector id -> how it scored in the last check
+    @Published var detectorScores: [String: DetectorMatcher.Score] = [:]
+    /// Detector getting another reference capture, while its region is shown
     @Published var selectingRegion = false
+    @Published var pointer = PointerSettings()
+    /// Key held to show the pointer when the editor doesn't set one: PlayCover's setting
+    @Published var defaultPointerHoldKey = "command"
     @Published var capturing = false
 }
 
@@ -130,6 +138,7 @@ struct EditorFloatingPanel: View {
                 addButton(text("editor.add.joystick", "Joystick"), "dpad", .joystick)
                 addButton(text("editor.add.camera", "Camera"), "computermouse", .camera)
                 addButton(text("editor.add.drag", "Drag"), "arrow.up.and.down.and.arrow.left.and.right", .dragButton)
+                addButton(text("editor.add.text", "Text"), "textformat", .text)
             }
         }
     }
@@ -227,15 +236,17 @@ struct EditorInspectorContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            keymapSection
-            Divider()
-            EditorAutoSwitchSection(state: state)
-            Divider()
             if let selection = state.selection {
-                SelectionSection(selection: selection)
+                SelectionSection(selection: selection, detectors: state.detectors)
             } else {
                 emptySection
             }
+            Divider()
+            keymapSection
+            Divider()
+            EditorDetectionSection(state: state)
+            Divider()
+            EditorPointerSection(state: state)
             Divider()
             shortcutsSection
         }
@@ -318,6 +329,7 @@ struct EditorInspectorContent: View {
 
 private struct SelectionSection: View {
     let selection: EditorSelection
+    let detectors: [ScreenDetector]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -329,11 +341,14 @@ private struct SelectionSection: View {
             case .joystick: joystickControls
             case .camera: cameraControls
             case .dragButton: dragControls
+            case .text: textControls
             }
 
             sizeSlider
 
             appearance
+
+            condition
 
             SwiftUI.Button(role: .destructive) {
                 editor.deleteSelected()
@@ -353,6 +368,42 @@ private struct SelectionSection: View {
         case .joystick: return text("editor.kind.joystick", "Joystick")
         case .camera: return text("editor.kind.camera", "Camera (mouse look)")
         case .dragButton: return text("editor.kind.drag", "Drag button")
+        case .text: return text("editor.kind.text", "Text label")
+        }
+    }
+
+    private var textControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(selection.text ?? "")
+                    .lineLimit(2)
+                Spacer()
+                SwiftUI.Button(text("editor.text.edit", "Edit…")) { editor.promptEditText() }
+                    .buttonStyle(.bordered)
+            }
+            hint(text("editor.text.help", "Only shows text. Size sets how big it is."))
+        }
+    }
+
+    /// Only active while a detector is on screen
+    private var condition: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Picker(text("editor.condition", "Active"), selection: Binding(
+                get: { selection.activeWhen ?? "" },
+                set: { editor.setActiveWhen($0.isEmpty ? nil : $0) })) {
+                Text(text("editor.condition.always", "Always")).tag("")
+                ForEach(detectors, id: \.id) { detector in
+                    Text(String(format: text("editor.condition.while", "While “%@” is on screen"), detector.name))
+                        .tag(detector.id)
+                }
+            }
+            .pickerStyle(.menu)
+            hint(detectors.isEmpty
+                 ? text("editor.condition.none",
+                        "Add a detector under Screen Detection to make this work only in some situations.")
+                 : text("editor.condition.help",
+                        "Works, and shows its label, only while that detector is on screen. Elements on the same "
+                        + "key can take turns this way, like F to talk in town and F for a skill in combat."))
         }
     }
 
@@ -454,8 +505,10 @@ private struct SelectionSection: View {
 
     private var appearance: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Toggle(text("editor.label", "Label instead of circle"), isOn: Binding(
-                get: { selection.label }, set: { editor.setLabel($0) }))
+            if selection.kind != .text {
+                Toggle(text("editor.label", "Label instead of circle"), isOn: Binding(
+                    get: { selection.label }, set: { editor.setLabel($0) }))
+            }
             Toggle(text("editor.label.inGame", "Show label while playing"), isOn: Binding(
                 get: { selection.labelInGame }, set: { editor.setLabelInGame($0) }))
             hint(text("editor.label.help",

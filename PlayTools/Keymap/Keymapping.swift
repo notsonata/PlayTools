@@ -267,6 +267,8 @@ struct KeymappingData: Codable {
     var draggableButtonModels: [Button] = []
     var joystickModel: [Joystick] = []
     var mouseAreaModel: [MouseArea] = []
+    /// Text labels. Optional so keymaps without any still load.
+    var labelModels: [TextLabel]?
     var bundleIdentifier: String
     var version = "2.0.0"
 }

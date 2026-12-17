@@ -14,7 +14,8 @@
 		8DFA931ADC114A9C5BD1F1BB /* EditorScreenSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAC2801F31D22B667672174E /* EditorScreenSections.swift */; };
 		BB45078F4A0C05DA1AE36C22 /* ButtonBehaviorActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52CCD5FA31FE764249DFD720 /* ButtonBehaviorActions.swift */; };
 		6F5958A2D56CC4D9FC061538 /* KeymapBindings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A72BD156847FA96DB0126C63 /* KeymapBindings.swift */; };
-		F7668BE6FCCDE5C7E286E83E /* ScreenTriggers.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2BEA1DA8E1AC1FA4CF81332 /* ScreenTriggers.swift */; };
+		F7668BE6FCCDE5C7E286E83E /* ScreenDetection.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2BEA1DA8E1AC1FA4CF81332 /* ScreenDetection.swift */; };
+		F69ECEE1845E44E4312EDCE4 /* DetectorMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90AACAE3D35197AFCA632D9B /* DetectorMatcher.swift */; };
 		2847AE48298EFC0F00B0F983 /* PlayScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2847AE47298EFC0F00B0F983 /* PlayScreen.swift */; };
 		6E76639B28D0FAE700DE4AF9 /* Plugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E76639A28D0FAE700DE4AF9 /* Plugin.swift */; };
 		6E76639C28D0FAE700DE4AF9 /* Plugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E76639A28D0FAE700DE4AF9 /* Plugin.swift */; };
@@ -30,6 +31,7 @@
 		954389C42B38968C00B063BB /* Joystick.swift in Sources */ = {isa = PBXBuildFile; fileRef = 954389C32B38968C00B063BB /* Joystick.swift */; };
 		954389C62B3896E600B063BB /* ChildButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 954389C52B3896E600B063BB /* ChildButton.swift */; };
 		954389C82B392D5300B063BB /* Button.swift in Sources */ = {isa = PBXBuildFile; fileRef = 954389C72B392D5300B063BB /* Button.swift */; };
+		CC5DA16F57BB72F604283042 /* TextLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F34E376BC21E52254092805 /* TextLabel.swift */; };
 		954389CA2B392D7800B063BB /* DraggableButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 954389C92B392D7800B063BB /* DraggableButton.swift */; };
 		954389CC2B39F03D00B063BB /* EditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 954389CB2B39F03D00B063BB /* EditorView.swift */; };
 		954389CE2B39F26600B063BB /* ElementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 954389CD2B39F26600B063BB /* ElementView.swift */; };
@@ -123,7 +125,8 @@
 		AAC2801F31D22B667672174E /* EditorScreenSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorScreenSections.swift; sourceTree = "<group>"; };
 		52CCD5FA31FE764249DFD720 /* ButtonBehaviorActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ButtonBehaviorActions.swift; sourceTree = "<group>"; };
 		A72BD156847FA96DB0126C63 /* KeymapBindings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeymapBindings.swift; sourceTree = "<group>"; };
-		E2BEA1DA8E1AC1FA4CF81332 /* ScreenTriggers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTriggers.swift; sourceTree = "<group>"; };
+		E2BEA1DA8E1AC1FA4CF81332 /* ScreenDetection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenDetection.swift; sourceTree = "<group>"; };
+		90AACAE3D35197AFCA632D9B /* DetectorMatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetectorMatcher.swift; sourceTree = "<group>"; };
 		2847AE47298EFC0F00B0F983 /* PlayScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayScreen.swift; sourceTree = "<group>"; };
 		6E76639628D0FA6200DE4AF9 /* AKInterface-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "AKInterface-Bridging-Header.h"; sourceTree = "<group>"; };
 		6E76639A28D0FAE700DE4AF9 /* Plugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Plugin.swift; sourceTree = "<group>"; };
@@ -139,6 +142,7 @@
 		954389C32B38968C00B063BB /* Joystick.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Joystick.swift; sourceTree = "<group>"; };
 		954389C52B3896E600B063BB /* ChildButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChildButton.swift; sourceTree = "<group>"; };
 		954389C72B392D5300B063BB /* Button.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Button.swift; sourceTree = "<group>"; };
+		0F34E376BC21E52254092805 /* TextLabel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextLabel.swift; sourceTree = "<group>"; };
 		954389C92B392D7800B063BB /* DraggableButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DraggableButton.swift; sourceTree = "<group>"; };
 		954389CB2B39F03D00B063BB /* EditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorView.swift; sourceTree = "<group>"; };
 		954389CD2B39F26600B063BB /* ElementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ElementView.swift; sourceTree = "<group>"; };
@@ -294,7 +298,8 @@
 			children = (
 				B1E8CF8928BBE2AB004340D3 /* Keymapping.swift */,
 				A72BD156847FA96DB0126C63 /* KeymapBindings.swift */,
-				E2BEA1DA8E1AC1FA4CF81332 /* ScreenTriggers.swift */,
+				E2BEA1DA8E1AC1FA4CF81332 /* ScreenDetection.swift */,
+				90AACAE3D35197AFCA632D9B /* DetectorMatcher.swift */,
 				AA71979E287A481500623C15 /* KeyCodeNames.swift */,
 			);
 			path = Keymap;
@@ -324,6 +329,7 @@
 				954389C32B38968C00B063BB /* Joystick.swift */,
 				954389C52B3896E600B063BB /* ChildButton.swift */,
 				954389C72B392D5300B063BB /* Button.swift */,
+				0F34E376BC21E52254092805 /* TextLabel.swift */,
 				954389C92B392D7800B063BB /* DraggableButton.swift */,
 			);
 			path = Instances;
@@ -784,6 +790,7 @@
 				BB45078F4A0C05DA1AE36C22 /* ButtonBehaviorActions.swift in Sources */,
 				D04B12CA2EF6F3DD008FEC14 /* MediaVolume.m in Sources */,
 				954389C82B392D5300B063BB /* Button.swift in Sources */,
+				CC5DA16F57BB72F604283042 /* TextLabel.swift in Sources */,
 				6E7663A528D0FEBE00DE4AF9 /* AKPluginLoader.swift in Sources */,
 				955A3F48AFD07B6583BFEFC3 /* UserPluginLoader.swift in Sources */,
 				9562D16F2AB50D34002C329D /* ActionDispatcher.swift in Sources */,
@@ -824,7 +831,8 @@
 				AA71985F287A81A000623C15 /* IOHIDEvent+KIF.m in Sources */,
 				B1E8CF8A28BBE2AB004340D3 /* Keymapping.swift in Sources */,
 				6F5958A2D56CC4D9FC061538 /* KeymapBindings.swift in Sources */,
-				F7668BE6FCCDE5C7E286E83E /* ScreenTriggers.swift in Sources */,
+				F7668BE6FCCDE5C7E286E83E /* ScreenDetection.swift in Sources */,
+				F69ECEE1845E44E4312EDCE4 /* DetectorMatcher.swift in Sources */,
 				AB7DA47529B85BFB0034ACB2 /* PlayShadow.m in Sources */,
 				9562D1662AB5049B002C329D /* KeyboardEventAdapter.swift in Sources */,
 			);

@@ -3,8 +3,8 @@
 //  PlayTools
 //
 //  Key names on the game screen while playing, for elements marked "Show label while playing".
-//  They sit in their own window, which never takes clicks and never becomes the key window,
-//  so touches and clicks reach the game as before.
+//  They sit in a view on top of the game's window that ignores input, so touches and clicks
+//  reach the game as before.
 //
 
 import UIKit
@@ -27,14 +27,22 @@ final class InGameLabels {
         let center: CGPoint
         /// Element diameter, to put the text under it
         let size: CGFloat
-        /// Text centred on the point (joystick directions) instead of under a dot
+        /// Text centred on the point (joystick directions, text labels) instead of under a dot
         let centred: Bool
+        /// Bigger text, for text labels
+        var fontSize: CGFloat = 11
     }
 
-    private var window: PassthroughWindow?
+    /// Font size of a text label: follows its size, within reason
+    static func textLabelFontSize(_ size: CGFloat) -> CGFloat {
+        min(max(size.absoluteSize * 0.35, 10), 48)
+    }
+
+    private var overlay: UIView?
+    private var retries = 0
 
     func hide() {
-        window?.isHidden = true
+        overlay?.removeFromSuperview()
     }
 
     /// Shows the current keymap's labels, or hides them in the editor or when there are none
@@ -44,54 +52,70 @@ final class InGameLabels {
             return
         }
         let items = InGameLabels.items(in: keymap.currentKeymap)
-        guard !items.isEmpty, let scene = InGameLabels.scene() else {
+        guard !items.isEmpty else {
             hide()
             return
         }
-        let window = self.window ?? makeWindow(scene)
-        window.subviews.forEach { $0.removeFromSuperview() }
-        for item in items {
-            InGameLabels.addViews(for: item, to: window)
+        // Right after the editor closes the game's window may not be key yet: try again shortly
+        guard let window = screen.keyWindow else {
+            if retries < 10 {
+                retries += 1
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.refresh() }
+            }
+            return
         }
-        window.isHidden = false
-    }
+        retries = 0
 
-    private func makeWindow(_ scene: UIWindowScene) -> PassthroughWindow {
-        let window = PassthroughWindow(windowScene: scene)
-        window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 1)
-        window.backgroundColor = .clear
-        window.isUserInteractionEnabled = false
-        self.window = window
-        return window
-    }
-
-    private static func scene() -> UIWindowScene? {
-        screen.windowScene ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let overlay = self.overlay ?? UIView()
+        overlay.isUserInteractionEnabled = false
+        overlay.backgroundColor = .clear
+        overlay.frame = window.bounds
+        overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        overlay.subviews.forEach { $0.removeFromSuperview() }
+        for item in items {
+            InGameLabels.addViews(for: item, to: overlay)
+        }
+        if overlay.superview !== window {
+            overlay.removeFromSuperview()
+            window.addSubview(overlay)
+        }
+        window.bringSubviewToFront(overlay)
+        self.overlay = overlay
     }
 
     private static func items(in data: KeymappingData) -> [Item] {
         var items: [Item] = []
-        func shown(_ display: ElementDisplay?) -> Bool { display?.inGame ?? false }
+        // Shown while playing, and its detector (if it has one) is on screen
+        func shown(_ display: ElementDisplay?, _ condition: String?) -> Bool {
+            guard display?.inGame ?? false else { return false }
+            // A detector deleted since counts as always
+            guard let id = condition, KeymapBindings.shared.detector(id: id) != nil else { return true }
+            return ScreenDetection.shared.isDetected(id)
+        }
         func point(_ transform: KeyModelTransform) -> CGPoint {
             CGPoint(x: transform.xCoord.absoluteX, y: transform.yCoord.absoluteY)
         }
 
-        for button in data.buttonModels where shown(button.display) {
+        for button in data.buttonModels where shown(button.display, button.activeWhen) {
             let extra = button.behavior?.label ?? ""
             items.append(Item(text: extra.isEmpty ? button.keyName : "\(button.keyName) \(extra)",
                               center: point(button.transform), size: button.transform.size.absoluteSize,
                               centred: false))
         }
-        for button in data.draggableButtonModels where shown(button.display) {
+        for button in data.draggableButtonModels where shown(button.display, button.activeWhen) {
             items.append(Item(text: KeyCodeNames.keyCodes[button.keyCode] ?? button.keyName,
                               center: point(button.transform), size: button.transform.size.absoluteSize,
                               centred: false))
         }
-        for camera in data.mouseAreaModel where shown(camera.display) {
+        for camera in data.mouseAreaModel where shown(camera.display, camera.activeWhen) {
             items.append(Item(text: camera.keyName, center: point(camera.transform),
                               size: camera.transform.size.absoluteSize, centred: false))
         }
-        for stick in data.joystickModel where shown(stick.display) {
+        for label in data.labelModels ?? [] where shown(label.display, label.activeWhen) {
+            items.append(Item(text: label.text, center: point(label.transform), size: 0, centred: true,
+                              fontSize: textLabelFontSize(label.transform.size)))
+        }
+        for stick in data.joystickModel where shown(stick.display, stick.activeWhen) {
             let center = point(stick.transform)
             let size = stick.transform.size.absoluteSize
             if JoystickModel.isAnalog(stick) {
@@ -111,10 +135,10 @@ final class InGameLabels {
         return items
     }
 
-    private static func addViews(for item: Item, to window: UIWindow) {
+    private static func addViews(for item: Item, to window: UIView) {
         let caption = UILabel()
         caption.text = " \(item.text) "
-        caption.font = .systemFont(ofSize: 11, weight: .semibold)
+        caption.font = .systemFont(ofSize: item.fontSize, weight: .semibold)
         caption.textColor = .white
         caption.backgroundColor = UIColor.black.withAlphaComponent(0.55)
         caption.layer.cornerRadius = 4
@@ -140,14 +164,5 @@ final class InGameLabels {
                                    width: width, height: height)
         }
         window.addSubview(caption)
-    }
-}
-
-/// A window that is only for showing things: it never becomes key and never takes a click
-final class PassthroughWindow: UIWindow {
-    override var canBecomeKey: Bool { false }
-
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        nil
     }
 }

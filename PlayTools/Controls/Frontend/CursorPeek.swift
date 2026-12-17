@@ -15,15 +15,25 @@ final class CursorPeek {
         case command, control, shift, off
     }
 
-    /// Chosen per game in PlayCover's keymapping settings
-    let key = Key(rawValue: PlaySettings.shared.cursorPeekKey as String) ?? .command
+    /// Chosen in the keymap editor's Pointer section, or else in PlayCover's settings
+    var key: Key {
+        Key(rawValue: KeymapBindings.shared.pointer.holdKey ?? PlaySettings.shared.cursorPeekKey as String) ?? .command
+    }
 
     private var showing = false
     private var lastCommandState = false
 
     /// Called every frame. Command can't be seen as a key event, so its state is polled.
     func poll() {
-        guard key == .command, let plugin = AKInterface.shared else { return }
+        guard let plugin = AKInterface.shared else { return }
+        guard key == .command else {
+            // Switched away from Command while it was held
+            if lastCommandState {
+                lastCommandState = false
+                update(held: false)
+            }
+            return
+        }
         let held = plugin.cmdPressed
         if held != lastCommandState {
             lastCommandState = held
