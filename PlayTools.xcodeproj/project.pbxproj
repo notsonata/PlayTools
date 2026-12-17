@@ -10,13 +10,16 @@
 		1CAFBF5F7252705C9B0E8C02 /* CursorPeek.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07AB0C1453483F13B414C2E9 /* CursorPeek.swift */; };
 		E234D98CEE5E7AE3636EE3AB /* EditorPanelContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7AC8695526930B4D115B9C8 /* EditorPanelContainer.swift */; };
 		FCC33C5C3CB91A9A287DDDE3 /* EditorPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E45033199FD1A96AB795EE3D /* EditorPanel.swift */; };
+		8DFA931ADC114A9C5BD1F1BB /* EditorScreenSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAC2801F31D22B667672174E /* EditorScreenSections.swift */; };
 		BB45078F4A0C05DA1AE36C22 /* ButtonBehaviorActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52CCD5FA31FE764249DFD720 /* ButtonBehaviorActions.swift */; };
 		6F5958A2D56CC4D9FC061538 /* KeymapBindings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A72BD156847FA96DB0126C63 /* KeymapBindings.swift */; };
+		F7668BE6FCCDE5C7E286E83E /* ScreenTriggers.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2BEA1DA8E1AC1FA4CF81332 /* ScreenTriggers.swift */; };
 		2847AE48298EFC0F00B0F983 /* PlayScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2847AE47298EFC0F00B0F983 /* PlayScreen.swift */; };
 		6E76639B28D0FAE700DE4AF9 /* Plugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E76639A28D0FAE700DE4AF9 /* Plugin.swift */; };
 		6E76639C28D0FAE700DE4AF9 /* Plugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E76639A28D0FAE700DE4AF9 /* Plugin.swift */; };
 		6E7663A128D0FB5300DE4AF9 /* AKPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E7663A028D0FB5300DE4AF9 /* AKPlugin.swift */; };
 		A1C3E5F7092B4D6F8A1C3E51 /* AKQuitGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C3E5F7092B4D6F8A1C3E52 /* AKQuitGuard.swift */; };
+		0F2BFC18CF006B7160E76930 /* AKScreenCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F95C821FB3CA2BECA88C217 /* AKScreenCapture.swift */; };
 		6E7663A528D0FEBE00DE4AF9 /* AKPluginLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E7663A428D0FEBE00DE4AF9 /* AKPluginLoader.swift */; };
 		955A3F48AFD07B6583BFEFC3 /* UserPluginLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65F0487A0C752EE4930AF0AB /* UserPluginLoader.swift */; };
 		6E84A14528D0F94E00BF7495 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AA818CBA287ABFD5000BEE9D /* UIKit.framework */; };
@@ -68,6 +71,7 @@
 		AA7197AA287A481500623C15 /* Toast.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA719798287A481500623C15 /* Toast.swift */; };
 		AA7197AB287A481500623C15 /* Element.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA71979A287A481500623C15 /* Element.swift */; };
 		AA7197AD287A481500623C15 /* EditorController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA71979C287A481500623C15 /* EditorController.swift */; };
+		385689EACD8D13FF44386082 /* EditorScreenTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = D25651C4005FD5A291125D34 /* EditorScreenTools.swift */; };
 		AA7197AE287A481500623C15 /* EditorCircleMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA71979D287A481500623C15 /* EditorCircleMenu.swift */; };
 		AA7197AF287A481500623C15 /* KeyCodeNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA71979E287A481500623C15 /* KeyCodeNames.swift */; };
 		AA719846287A81A000623C15 /* IOHIDEvent+KIF.h in Headers */ = {isa = PBXBuildFile; fileRef = AA719818287A819F00623C15 /* IOHIDEvent+KIF.h */; };
@@ -114,13 +118,16 @@
 		07AB0C1453483F13B414C2E9 /* CursorPeek.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorPeek.swift; sourceTree = "<group>"; };
 		E7AC8695526930B4D115B9C8 /* EditorPanelContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPanelContainer.swift; sourceTree = "<group>"; };
 		E45033199FD1A96AB795EE3D /* EditorPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPanel.swift; sourceTree = "<group>"; };
+		AAC2801F31D22B667672174E /* EditorScreenSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorScreenSections.swift; sourceTree = "<group>"; };
 		52CCD5FA31FE764249DFD720 /* ButtonBehaviorActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ButtonBehaviorActions.swift; sourceTree = "<group>"; };
 		A72BD156847FA96DB0126C63 /* KeymapBindings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeymapBindings.swift; sourceTree = "<group>"; };
+		E2BEA1DA8E1AC1FA4CF81332 /* ScreenTriggers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTriggers.swift; sourceTree = "<group>"; };
 		2847AE47298EFC0F00B0F983 /* PlayScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayScreen.swift; sourceTree = "<group>"; };
 		6E76639628D0FA6200DE4AF9 /* AKInterface-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "AKInterface-Bridging-Header.h"; sourceTree = "<group>"; };
 		6E76639A28D0FAE700DE4AF9 /* Plugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Plugin.swift; sourceTree = "<group>"; };
 		6E7663A028D0FB5300DE4AF9 /* AKPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AKPlugin.swift; sourceTree = "<group>"; };
 		A1C3E5F7092B4D6F8A1C3E52 /* AKQuitGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AKQuitGuard.swift; sourceTree = "<group>"; };
+		1F95C821FB3CA2BECA88C217 /* AKScreenCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AKScreenCapture.swift; sourceTree = "<group>"; };
 		6E7663A428D0FEBE00DE4AF9 /* AKPluginLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AKPluginLoader.swift; sourceTree = "<group>"; };
 		65F0487A0C752EE4930AF0AB /* UserPluginLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserPluginLoader.swift; sourceTree = "<group>"; };
 		6E84A14C28D0F96D00BF7495 /* AKInterface.bundle */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AKInterface.bundle; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -175,6 +182,7 @@
 		AA719798287A481500623C15 /* Toast.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Toast.swift; sourceTree = "<group>"; };
 		AA71979A287A481500623C15 /* Element.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Element.swift; sourceTree = "<group>"; };
 		AA71979C287A481500623C15 /* EditorController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = EditorController.swift; sourceTree = "<group>"; };
+		D25651C4005FD5A291125D34 /* EditorScreenTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorScreenTools.swift; sourceTree = "<group>"; };
 		AA71979D287A481500623C15 /* EditorCircleMenu.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = EditorCircleMenu.swift; sourceTree = "<group>"; };
 		AA71979E287A481500623C15 /* KeyCodeNames.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = KeyCodeNames.swift; sourceTree = "<group>"; };
 		AA719818287A819F00623C15 /* IOHIDEvent+KIF.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = "IOHIDEvent+KIF.h"; sourceTree = "<group>"; };
@@ -232,6 +240,7 @@
 				6E76639A28D0FAE700DE4AF9 /* Plugin.swift */,
 				6E7663A028D0FB5300DE4AF9 /* AKPlugin.swift */,
 				A1C3E5F7092B4D6F8A1C3E52 /* AKQuitGuard.swift */,
+				1F95C821FB3CA2BECA88C217 /* AKScreenCapture.swift */,
 				6E76639628D0FA6200DE4AF9 /* AKInterface-Bridging-Header.h */,
 			);
 			name = AKInterface;
@@ -253,6 +262,7 @@
 				AA71979D287A481500623C15 /* EditorCircleMenu.swift */,
 				954389CB2B39F03D00B063BB /* EditorView.swift */,
 				E45033199FD1A96AB795EE3D /* EditorPanel.swift */,
+				AAC2801F31D22B667672174E /* EditorScreenSections.swift */,
 				E7AC8695526930B4D115B9C8 /* EditorPanelContainer.swift */,
 			);
 			path = Views;
@@ -262,6 +272,7 @@
 			isa = PBXGroup;
 			children = (
 				AA71979C287A481500623C15 /* EditorController.swift */,
+				D25651C4005FD5A291125D34 /* EditorScreenTools.swift */,
 				954389CF2B39F2DC00B063BB /* Elements */,
 			);
 			path = Controllers;
@@ -281,6 +292,7 @@
 			children = (
 				B1E8CF8928BBE2AB004340D3 /* Keymapping.swift */,
 				A72BD156847FA96DB0126C63 /* KeymapBindings.swift */,
+				E2BEA1DA8E1AC1FA4CF81332 /* ScreenTriggers.swift */,
 				AA71979E287A481500623C15 /* KeyCodeNames.swift */,
 			);
 			path = Keymap;
@@ -729,6 +741,7 @@
 			files = (
 				6E7663A128D0FB5300DE4AF9 /* AKPlugin.swift in Sources */,
 				A1C3E5F7092B4D6F8A1C3E51 /* AKQuitGuard.swift in Sources */,
+				0F2BFC18CF006B7160E76930 /* AKScreenCapture.swift in Sources */,
 				6E76639C28D0FAE700DE4AF9 /* Plugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -747,6 +760,7 @@
 				EEB248592B81D074000C230A /* PlayedAppleDB.swift in Sources */,
 				954389CC2B39F03D00B063BB /* EditorView.swift in Sources */,
 				FCC33C5C3CB91A9A287DDDE3 /* EditorPanel.swift in Sources */,
+				8DFA931ADC114A9C5BD1F1BB /* EditorScreenSections.swift in Sources */,
 				E234D98CEE5E7AE3636EE3AB /* EditorPanelContainer.swift in Sources */,
 				954389C22B38922400B063BB /* MouseArea.swift in Sources */,
 				AA7197AB287A481500623C15 /* Element.swift in Sources */,
@@ -787,6 +801,7 @@
 				9555ED2F2C058E08006E469C /* DebugView.swift in Sources */,
 				AA71978A287A480D00623C15 /* ControlMode.swift in Sources */,
 				AA7197AD287A481500623C15 /* EditorController.swift in Sources */,
+				385689EACD8D13FF44386082 /* EditorScreenTools.swift in Sources */,
 				9562D16B2AB505AD002C329D /* MouseEventAdapter.swift in Sources */,
 				9562D15C2AB4FC79002C329D /* TransparentMouseEventAdapter.swift in Sources */,
 				9562D1772AB52550002C329D /* EditorControllerEventAdapter.swift in Sources */,
@@ -805,6 +820,7 @@
 				AA71985F287A81A000623C15 /* IOHIDEvent+KIF.m in Sources */,
 				B1E8CF8A28BBE2AB004340D3 /* Keymapping.swift in Sources */,
 				6F5958A2D56CC4D9FC061538 /* KeymapBindings.swift in Sources */,
+				F7668BE6FCCDE5C7E286E83E /* ScreenTriggers.swift in Sources */,
 				AB7DA47529B85BFB0034ACB2 /* PlayShadow.m in Sources */,
 				9562D1662AB5049B002C329D /* KeyboardEventAdapter.swift in Sources */,
 			);

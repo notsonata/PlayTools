@@ -5,6 +5,7 @@
 //  Created by Isaac Marovitz on 13/09/2022.
 //
 
+import CoreGraphics
 import Foundation
 
 @objc(Plugin)
@@ -31,4 +32,11 @@ public protocol Plugin: NSObjectProtocol {
     func setupScrollWheel(_ onMoved: @escaping (CGFloat, CGFloat) -> Bool)
     func urlForApplicationWithBundleIdentifier(_ value: String) -> URL?
     func setMenuBarVisible(_ value: Bool)
+    /// Captures the game window's content, at most `maxWidth` pixels wide (0 for full size).
+    /// Calls back on any thread, with nil if Screen Recording isn't allowed.
+    func captureWindow(maxWidth: Int, completion: @escaping (CGImage?) -> Void)
+    /// Whether this game may capture the screen (Screen Recording permission)
+    var screenCaptureAllowed: Bool { get }
+    /// Asks macOS for Screen Recording permission. It applies after the game is reopened.
+    func requestScreenCaptureAccess()
 }

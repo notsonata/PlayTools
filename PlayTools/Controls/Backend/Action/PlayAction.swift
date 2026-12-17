@@ -303,9 +303,17 @@ class CameraAction: Action {
     static var swipeDrag = SwipeAction(actionName: "Drag", keyName: "ScrollWheel")
     var key: String!
     var center: CGPoint
+    /// This camera's own sensitivity relative to the game setting, which mouse moves already include
+    let sensitivityScale: CGFloat
 
     init(data: MouseArea) {
         self.key = data.keyName
+        let gameSensitivity = CGFloat(PlaySettings.shared.sensitivity)
+        if let own = data.sensitivity, gameSensitivity > 0 {
+            sensitivityScale = (own / 100) / gameSensitivity
+        } else {
+            sensitivityScale = 1
+        }
         let centerX = data.transform.xCoord.absoluteX
         let centerY = data.transform.yCoord.absoluteY
         center = CGPoint(x: centerX, y: centerY)
@@ -320,7 +328,8 @@ class CameraAction: Action {
                                   handler: CameraAction.dragUpdated)
     }
     func moveUpdated(_ deltaX: CGFloat, _ deltaY: CGFloat) {
-        swipeMove.move(from: {return center}, deltaX: deltaX, deltaY: deltaY)
+        swipeMove.move(from: {return center}, deltaX: deltaX * sensitivityScale,
+                       deltaY: deltaY * sensitivityScale)
     }
 
     func scaleUpdated(_ deltaX: CGFloat, _ deltaY: CGFloat) {

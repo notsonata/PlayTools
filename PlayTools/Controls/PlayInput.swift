@@ -48,6 +48,7 @@ class PlayInput {
             Toast.initialize()
         }
         mode.initialize()
+        AutoSwitcher.shared.start()
     }
 
     private func simulateGCMouseDisconnect() {

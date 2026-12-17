@@ -30,6 +30,10 @@ struct EditorSelection: Equatable {
     var joystickKeys: [String]?
     /// Joystick direction selected for rebinding, as an index into joystickKeys
     var focusedDirection: Int?
+    /// Camera: its own mouse sensitivity, or nil for the game setting
+    var cameraSensitivity: CGFloat?
+    /// The game's mouse sensitivity setting, 1 to 100
+    var gameSensitivity: CGFloat = 50
 }
 
 enum EditorAddKind {
@@ -46,6 +50,17 @@ final class EditorState: ObservableObject {
     @Published var canUndo = false
     @Published var recording: KeymapBindings.CaptureTarget?
     @Published var collapsed = false
+
+    @Published var labelMode = Element.labelMode
+    @Published var hasSnapshot = false
+    @Published var showingSnapshot = false
+    @Published var autoSwitch = true
+    /// Screen triggers of the current keymap
+    @Published var triggers: [ScreenTrigger] = []
+    /// Trigger id -> how different its region looks now, from the last check
+    @Published var triggerDifferences: [String: Double] = [:]
+    @Published var selectingRegion = false
+    @Published var capturing = false
 }
 
 // MARK: - Floating panel
@@ -65,6 +80,7 @@ struct EditorFloatingPanel: View {
                     VStack(alignment: .leading, spacing: 14) {
                         addSection
                         keymapMenu
+                        EditorViewSection(state: state)
                         Divider()
                         EditorInspectorContent(state: state)
                     }
@@ -207,6 +223,8 @@ struct EditorInspectorContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             keymapSection
+            Divider()
+            EditorAutoSwitchSection(state: state)
             Divider()
             if let selection = state.selection {
                 SelectionSection(selection: selection)
@@ -382,10 +400,40 @@ private struct SelectionSection: View {
     private var cameraControls: some View {
         VStack(alignment: .leading, spacing: 10) {
             keyRow(text("editor.camera.source", "Controlled by"), selection.keyName)
+            cameraSensitivity
             hint(text("editor.camera.help",
                       "With the cursor hidden (Option), moving the mouse turns the camera. Move a "
                       + "controller stick to use that instead. Press a keyboard key to turn this into "
                       + "a drag button."))
+        }
+    }
+
+    private var cameraSensitivity: some View {
+        let value = selection.cameraSensitivity ?? selection.gameSensitivity
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(text("editor.camera.sensitivity", "Mouse sensitivity"))
+                Spacer()
+                Text("\(Int(value.rounded()))")
+                    .monospacedDigit()
+                    .foregroundColor(.secondary)
+            }
+            Slider(value: Binding(get: { Double(value) },
+                                  set: { editor.setCameraSensitivity(CGFloat($0)) }),
+                   in: 1...100, step: 1,
+                   onEditingChanged: { began in if began { editor.recordUndo() } })
+            if selection.cameraSensitivity != nil {
+                SwiftUI.Button(String(format: text("editor.camera.sensitivity.reset", "Use the Game Setting (%ld)"),
+                                      Int(selection.gameSensitivity.rounded()))) {
+                    editor.recordUndo()
+                    editor.setCameraSensitivity(nil)
+                }
+                .buttonStyle(.bordered)
+            } else {
+                hint(text("editor.camera.sensitivity.help",
+                          "Uses the game's setting. Drag to give this keymap its own, for example "
+                          + "slower aiming in combat."))
+            }
         }
     }
 
