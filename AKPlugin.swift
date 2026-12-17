@@ -18,6 +18,7 @@ private struct AKAppSettingsData: Codable {
     var resizableAspectRatioHeight: Int?
 }
 
+// swiftlint:disable:next type_body_length
 class AKPlugin: NSObject, Plugin {
     required override init() {
         super.init()
@@ -129,8 +130,14 @@ class AKPlugin: NSObject, Plugin {
     }
 
     private var modifierFlag: UInt = 0
+    /// Keys whose press reached the keymap and haven't been released yet
+    private var keysDown = Set<UInt16>()
 
-    // swiftlint:disable:next function_body_length
+    /// Command shortcuts that belong to PlayTools' own menu: K, Delete, Up, Down, D, period, [, ], B, J, L
+    private static let playToolsShortcutKeys: Set<UInt16> = [40, 51, 126, 125, 2, 47, 33, 30, 11, 38, 37]
+    private let quitGuard = AKQuitGuard()
+
+    // swiftlint:disable:next function_body_length cyclomatic_complexity
     func setupKeyboard(keyboard: @escaping (UInt16, Bool, Bool, Bool) -> Bool,
                        swapMode: @escaping () -> Bool) {
         func checkCmd(modifier: NSEvent.ModifierFlags) -> Bool {
@@ -144,8 +151,29 @@ class AKPlugin: NSObject, Plugin {
         }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { event in
             if checkCmd(modifier: event.modifierFlags) {
+                // Command-Q and Command-W (which closes the only window, so it quits too) only quit
+                // when held. The key still reaches the game if it's mapped.
+                if AKQuitGuard.guards(event.keyCode) {
+                    self.quitGuard.keyDown(event.keyCode, isRepeat: event.isARepeat)
+                    if keyboard(event.keyCode, true, event.isARepeat, event.modifierFlags.contains(.control)) {
+                        self.keysDown.insert(event.keyCode)
+                    }
+                    return nil
+                }
+                // Holding Command (for example to show the pointer) shouldn't turn game keys into
+                // menu shortcuts. Mapped keys still go to the game; PlayTools' own shortcuts and
+                // Command-Shift combinations still reach the menu.
+                if event.modifierFlags.contains(.shift)
+                    || AKPlugin.playToolsShortcutKeys.contains(event.keyCode) {
+                    return event
+                }
+                if keyboard(event.keyCode, true, event.isARepeat, event.modifierFlags.contains(.control)) {
+                    self.keysDown.insert(event.keyCode)
+                    return nil
+                }
                 return event
             }
+            self.keysDown.insert(event.keyCode)
             let consumed = keyboard(event.keyCode, true, event.isARepeat,
                                     event.modifierFlags.contains(.control))
             if consumed {
@@ -154,7 +182,13 @@ class AKPlugin: NSObject, Plugin {
             return event
         })
         NSEvent.addLocalMonitorForEvents(matching: .keyUp, handler: { event in
+            self.quitGuard.keyUp(event.keyCode)
+            let wasDown = self.keysDown.remove(event.keyCode) != nil
             if checkCmd(modifier: event.modifierFlags) {
+                // Release keys that were pressed before Command went down, so they don't stay stuck
+                if wasDown, keyboard(event.keyCode, false, false, event.modifierFlags.contains(.control)) {
+                    return nil
+                }
                 return event
             }
             let consumed = keyboard(event.keyCode, false, false,
@@ -165,6 +199,9 @@ class AKPlugin: NSObject, Plugin {
             return event
         })
         NSEvent.addLocalMonitorForEvents(matching: .flagsChanged, handler: { event in
+            if !event.modifierFlags.contains(.command) {
+                self.quitGuard.commandReleased()
+            }
             if checkCmd(modifier: event.modifierFlags) {
                 return event
             }
