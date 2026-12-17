@@ -216,6 +216,11 @@ extension EditorController {
         refreshState()
     }
 
+    func setShowDetectionStatus(_ enabled: Bool) {
+        KeymapBindings.shared.showDetectionStatus = enabled
+        refreshState()
+    }
+
     func beginDetectorSelection() {
         guard let window = editorWindow, regionSelector == nil else { return }
         let selector = RegionSelectView(frame: window.bounds) { [weak self] rect in

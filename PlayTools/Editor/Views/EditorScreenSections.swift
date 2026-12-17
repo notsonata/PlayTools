@@ -64,6 +64,13 @@ struct EditorDetectionSection: View {
                     .font(.headline)
             }
 
+            Toggle(text("editor.detection.status", "Show what's on screen while playing"), isOn: Binding(
+                get: { state.showDetectionStatus }, set: { editor.setShowDetectionStatus($0) }))
+            hint(text("editor.detection.status.help",
+                      "To try detectors out: a bar at the top lists the ones on screen. A detector is only "
+                      + "checked while it does something (switches a keymap, shows the pointer, or is an "
+                      + "element's Active), or while this is on."))
+
             if state.detectors.isEmpty {
                 hint(text("editor.detection.empty",
                           "A detector watches a piece of game UI that's only on screen in one situation, like the "
@@ -114,6 +121,19 @@ private struct DetectorRow: View {
     let keymaps: [String]
     let score: DetectorMatcher.Score?
 
+    @ViewBuilder
+    private func matchButton(_ match: ScreenDetector.Match, _ title: String) -> some View {
+        if (detector.match ?? .normal) == match {
+            SwiftUI.Button(title) { editor.setDetectorMatch(id: detector.id, match: match) }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+        } else {
+            SwiftUI.Button(title) { editor.setDetectorMatch(id: detector.id, match: match) }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -152,14 +172,20 @@ private struct DetectorRow: View {
             }
             .pickerStyle(.menu)
 
-            Picker(text("editor.detector.match", "Match"), selection: Binding(
-                get: { detector.match ?? .normal },
-                set: { editor.setDetectorMatch(id: detector.id, match: $0) })) {
-                Text(text("editor.trigger.strict", "Exact")).tag(ScreenDetector.Match.strict)
-                Text(text("editor.trigger.normal", "Normal")).tag(ScreenDetector.Match.normal)
-                Text(text("editor.trigger.loose", "Loose")).tag(ScreenDetector.Match.loose)
+            // Plain buttons: a segmented picker doesn't show its selection properly in games
+            HStack(spacing: 4) {
+                Text(text("editor.detector.match", "Match"))
+                Spacer()
+                matchButton(.strict, text("editor.trigger.strict", "Exact"))
+                matchButton(.normal, text("editor.trigger.normal", "Normal"))
+                matchButton(.loose, text("editor.trigger.loose", "Loose"))
             }
-            .pickerStyle(.segmented)
+
+            if detector.keymap == nil && !(detector.showsPointer ?? false) {
+                hint(text("editor.detector.unused",
+                          "Unless an element's Active uses it, this does nothing yet: pick a keymap above, "
+                          + "or turn it on under Pointer."))
+            }
 
             if let score = score {
                 Label(String(format: score.matches

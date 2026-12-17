@@ -21,6 +21,8 @@ struct KeymapBindingsData: Codable {
     /// Parts of the screen to watch. Optional so older files still load.
     var detectors: [ScreenDetector]?
     var pointer: PointerSettings?
+    /// Show which detectors are on screen while playing, to try them out
+    var showDetectionStatus: Bool?
 }
 
 struct PointerSettings: Codable, Equatable {
@@ -123,6 +125,15 @@ final class KeymapBindings {
         get { data.autoSwitch ?? true }
         set {
             data.autoSwitch = newValue
+            save()
+        }
+    }
+
+    /// Lists the detectors on screen while playing, and checks every detector, even unused ones
+    var showDetectionStatus: Bool {
+        get { data.showDetectionStatus ?? false }
+        set {
+            data.showDetectionStatus = newValue ? true : nil
             save()
         }
     }

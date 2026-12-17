@@ -203,6 +203,7 @@ class EditorController {
         state.selection = selectionInfo()
         state.inGameLabels = InGameLabels.enabled
         state.detectionEnabled = KeymapBindings.shared.detectionEnabled
+        state.showDetectionStatus = KeymapBindings.shared.showDetectionStatus
         let detectors = KeymapBindings.shared.detectors
         if detectors != state.detectors {
             state.detectors = detectors

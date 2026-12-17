@@ -209,6 +209,10 @@ final class ScreenDetection {
 
     /// Detectors that do something now: switch keymaps, show the pointer, or enable an element
     private func usefulDetectors() -> [ScreenDetector] {
+        // Trying detectors out: check them all
+        if KeymapBindings.shared.showDetectionStatus {
+            return KeymapBindings.shared.detectors
+        }
         let used = keymap.currentKeymap.conditionIDs
         return KeymapBindings.shared.detectors.filter { detector in
             (detector.keymap.map { keymap.hasKeymap(named: $0) } ?? false)
