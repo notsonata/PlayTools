@@ -1,4 +1,5 @@
 // swiftlint:disable file_length
+import Combine
 import GameController
 import SwiftUI
 
@@ -27,10 +28,11 @@ class EditorController {
 
     private var undoStack: [KeymappingData] = []
     private var discardOnClose = false
-    private var toolbarHost: UIViewController?
-    private var inspectorHost: UIViewController?
-    private static let toolbarHeight: CGFloat = 52
-    private static let inspectorWidth: CGFloat = 300
+    private var panelHost: UIViewController?
+    private var panelContainer: EditorPanelContainer?
+    private var collapseObserver: AnyCancellable?
+    private static let panelWidth: CGFloat = 320
+    private static let panelOriginKey = "PlayTools.EditorPanelOrigin"
 
     private func initWindow() -> UIWindow {
         let window = UIWindow(windowScene: screen.windowScene!)
@@ -113,48 +115,71 @@ class EditorController {
 
     var editorMode: Bool { !(editorWindow?.isHidden ?? true)}
 
+    // Called from the panel's own buttons: close on the next turn of the run loop, so the panel
+    // isn't torn down while its button is still handling the click
     public func saveAndClose() {
-        ModeAutomaton.onCmdK()
+        DispatchQueue.main.async {
+            ModeAutomaton.onCmdK()
+        }
     }
 
     public func discardAndClose() {
-        discardOnClose = true
-        ModeAutomaton.onCmdK()
+        DispatchQueue.main.async {
+            self.discardOnClose = true
+            ModeAutomaton.onCmdK()
+        }
     }
 
     private func installPanel() {
         guard let window = editorWindow else { return }
-        let bounds = window.bounds
 
-        let toolbar = UIHostingController(rootView: EditorToolbar(state: state))
-        toolbar.view.backgroundColor = .clear
-        toolbar.view.frame = CGRect(x: 0, y: 0, width: bounds.width, height: EditorController.toolbarHeight)
-        toolbar.view.autoresizingMask = [.flexibleWidth, .flexibleBottomMargin]
-        window.addSubview(toolbar.view)
-        toolbarHost = toolbar
+        let host = UIHostingController(rootView: EditorFloatingPanel(state: state))
+        host.view.backgroundColor = .clear
+        let container = EditorPanelContainer(frame: panelFrame(in: window.bounds, collapsed: state.collapsed))
+        host.view.frame = container.bounds
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        container.addSubview(host.view)
+        container.onMoved = { origin in
+            UserDefaults.standard.set([origin.x, origin.y], forKey: EditorController.panelOriginKey)
+        }
+        window.addSubview(container)
+        panelHost = host
+        panelContainer = container
 
-        let inspector = UIHostingController(rootView: EditorInspector(state: state))
-        inspector.view.backgroundColor = .clear
-        inspector.view.frame = CGRect(x: bounds.width - EditorController.inspectorWidth,
-                                      y: EditorController.toolbarHeight,
-                                      width: EditorController.inspectorWidth,
-                                      height: bounds.height - EditorController.toolbarHeight)
-        inspector.view.autoresizingMask = [.flexibleLeftMargin, .flexibleHeight]
-        inspector.view.isHidden = !state.inspectorVisible
-        window.addSubview(inspector.view)
-        inspectorHost = inspector
+        collapseObserver = state.$collapsed.dropFirst().sink { [weak self] collapsed in
+            guard let self = self, let container = self.panelContainer, let window = self.editorWindow else { return }
+            var frame = container.frame
+            frame.size.height = self.panelHeight(in: window.bounds, collapsed: collapsed)
+            container.frame = frame
+            container.clampToSuperview()
+        }
     }
 
     private func removePanel() {
-        toolbarHost?.view.removeFromSuperview()
-        inspectorHost?.view.removeFromSuperview()
-        toolbarHost = nil
-        inspectorHost = nil
+        collapseObserver = nil
+        let host = panelHost
+        panelContainer?.removeFromSuperview()
+        panelContainer = nil
+        panelHost = nil
+        // Release the hosting controller after the current event is done with it
+        DispatchQueue.main.async { _ = host }
     }
 
-    public func setInspectorVisible(_ visible: Bool) {
-        state.inspectorVisible = visible
-        inspectorHost?.view.isHidden = !visible
+    private func panelHeight(in bounds: CGRect, collapsed: Bool) -> CGFloat {
+        collapsed ? EditorFloatingPanel.headerHeight : min(bounds.height - 32, 640)
+    }
+
+    /// Where the panel was last left, or the top right corner
+    private func panelFrame(in bounds: CGRect, collapsed: Bool) -> CGRect {
+        let size = CGSize(width: EditorController.panelWidth, height: panelHeight(in: bounds, collapsed: collapsed))
+        var origin = CGPoint(x: bounds.width - size.width - 16, y: 16)
+        if let saved = UserDefaults.standard.array(forKey: EditorController.panelOriginKey) as? [CGFloat],
+           saved.count == 2 {
+            origin = CGPoint(x: saved[0], y: saved[1])
+        }
+        origin.x = min(max(origin.x, 0), max(bounds.width - size.width, 0))
+        origin.y = min(max(origin.y, 0), max(bounds.height - EditorFloatingPanel.headerHeight, 0))
+        return CGRect(origin: origin, size: size)
     }
 
     // MARK: - Panel state

@@ -45,68 +45,85 @@ final class EditorState: ObservableObject {
     @Published var holdKey: String?
     @Published var canUndo = false
     @Published var recording: KeymapBindings.CaptureTarget?
-    @Published var inspectorVisible = true
+    @Published var collapsed = false
 }
 
-// MARK: - Toolbar
+// MARK: - Floating panel
 
-struct EditorToolbar: View {
+/// The editor's only window: drag it by its header, collapse it to get it out of the way
+struct EditorFloatingPanel: View {
+    static let headerHeight: CGFloat = 40
+
     @ObservedObject var state: EditorState
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(text("editor.add", "Add"))
-                .foregroundColor(.secondary)
-            addButton(text("editor.add.button", "Button"), "circle.circle", .button)
-            addButton(text("editor.add.swipe", "Swipe"), "hand.draw", .swipe)
-            addButton(text("editor.add.joystick", "Joystick"), "dpad", .joystick)
-            addButton(text("editor.add.camera", "Camera"), "computermouse", .camera)
-            addButton(text("editor.add.drag", "Drag"), "arrow.up.and.down.and.arrow.left.and.right", .dragButton)
-
-            Divider().frame(height: 24)
-            keymapMenu
-
-            Spacer()
-
-            SwiftUI.Button {
-                editor.undo()
-            } label: {
-                Label(text("editor.undo", "Undo"), systemImage: "arrow.uturn.backward")
+        VStack(spacing: 0) {
+            header
+            if !state.collapsed {
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        addSection
+                        keymapMenu
+                        Divider()
+                        EditorInspectorContent(state: state)
+                    }
+                    .padding(12)
+                }
+                Divider()
+                footer
             }
-            .disabled(!state.canUndo)
-
-            SwiftUI.Button {
-                editor.setInspectorVisible(!state.inspectorVisible)
-            } label: {
-                Image(systemName: "sidebar.right")
-            }
-            .help(text("editor.togglePanel", "Show or hide the side panel"))
-
-            SwiftUI.Button(role: .destructive) {
-                editor.discardAndClose()
-            } label: {
-                Text(text("editor.discard", "Discard"))
-            }
-
-            SwiftUI.Button {
-                editor.saveAndClose()
-            } label: {
-                Text(text("editor.done", "Done"))
-            }
-            .buttonStyle(.borderedProminent)
         }
-        .buttonStyle(.bordered)
+        .background(.regularMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "line.3.horizontal")
+                .foregroundColor(.secondary)
+            Text(text("editor.title", "Keymap Editor"))
+                .font(.headline)
+            Spacer()
+            SwiftUI.Button {
+                state.collapsed.toggle()
+            } label: {
+                Image(systemName: state.collapsed ? "chevron.down" : "chevron.up")
+            }
+            .buttonStyle(.borderless)
+            .help(text("editor.collapse", "Collapse or expand the panel"))
+        }
         .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.ultraThinMaterial)
+        .frame(height: EditorFloatingPanel.headerHeight)
+        .contentShape(Rectangle())
+    }
+
+    private var addSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(text("editor.add", "Add"))
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                addButton(text("editor.add.button", "Button"), "circle.circle", .button)
+                addButton(text("editor.add.swipe", "Swipe"), "hand.draw", .swipe)
+                addButton(text("editor.add.joystick", "Joystick"), "dpad", .joystick)
+                addButton(text("editor.add.camera", "Camera"), "computermouse", .camera)
+                addButton(text("editor.add.drag", "Drag"), "arrow.up.and.down.and.arrow.left.and.right", .dragButton)
+            }
+        }
     }
 
     private func addButton(_ title: String, _ icon: String, _ kind: EditorAddKind) -> some View {
         SwiftUI.Button {
             editor.add(kind)
         } label: {
-            Label(title, systemImage: icon)
+            VStack(spacing: 3) {
+                Image(systemName: icon)
+                Text(title).font(.caption)
+            }
+            .frame(maxWidth: .infinity, minHeight: 40)
         }
+        .buttonStyle(.bordered)
     }
 
     private var keymapMenu: some View {
@@ -143,34 +160,62 @@ struct EditorToolbar: View {
             }
             .disabled(state.keymapNames.count <= 1)
         } label: {
-            Label(state.currentKeymap, systemImage: "rectangle.stack")
+            HStack {
+                Label(state.currentKeymap, systemImage: "rectangle.stack")
+                Spacer()
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption)
+            }
+            .frame(maxWidth: .infinity)
         }
-        .fixedSize()
+        .menuStyle(.borderlessButton)
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.15)))
+    }
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            SwiftUI.Button {
+                editor.undo()
+            } label: {
+                Label(text("editor.undo", "Undo"), systemImage: "arrow.uturn.backward")
+            }
+            .disabled(!state.canUndo)
+            Spacer()
+            SwiftUI.Button(role: .destructive) {
+                editor.discardAndClose()
+            } label: {
+                Text(text("editor.discard", "Discard"))
+            }
+            SwiftUI.Button {
+                editor.saveAndClose()
+            } label: {
+                Text(text("editor.done", "Done"))
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .buttonStyle(.bordered)
+        .padding(10)
     }
 }
 
-// MARK: - Side panel
+// MARK: - Panel contents
 
-struct EditorInspector: View {
+struct EditorInspectorContent: View {
     @ObservedObject var state: EditorState
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                keymapSection
-                Divider()
-                if let selection = state.selection {
-                    SelectionSection(selection: selection)
-                } else {
-                    emptySection
-                }
-                Divider()
-                shortcutsSection
+        VStack(alignment: .leading, spacing: 16) {
+            keymapSection
+            Divider()
+            if let selection = state.selection {
+                SelectionSection(selection: selection)
+            } else {
+                emptySection
             }
-            .padding(14)
+            Divider()
+            shortcutsSection
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.ultraThinMaterial)
     }
 
     private var keymapSection: some View {
@@ -220,8 +265,9 @@ struct EditorInspector: View {
             Text(text("editor.panel.nothing", "Nothing selected"))
                 .font(.headline)
             Text(text("editor.panel.nothing.help",
-                      "Click an element to edit it, or add one from the toolbar. "
-                      + "Click an empty spot first to choose where it goes."))
+                      "Click an element to edit it, or add one above. "
+                      + "Click an empty spot first to choose where it goes. "
+                      + "Drag this panel by its title to move it."))
                 .font(.callout)
                 .foregroundColor(.secondary)
         }
