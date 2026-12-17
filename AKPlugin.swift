@@ -136,6 +136,19 @@ class AKPlugin: NSObject, Plugin {
     /// Command shortcuts that belong to PlayTools' own menu: K, Delete, Up, Down, D, period, [, ], B, J, L
     private static let playToolsShortcutKeys: Set<UInt16> = [40, 51, 126, 125, 2, 47, 33, 30, 11, 38, 37]
     private let quitGuard = AKQuitGuard()
+    private let screenCapture = AKScreenCapture()
+
+    func captureWindow(maxWidth: Int, completion: @escaping (CGImage?) -> Void) {
+        screenCapture.capture(maxWidth: maxWidth, completion: completion)
+    }
+
+    var screenCaptureAllowed: Bool {
+        CGPreflightScreenCaptureAccess()
+    }
+
+    func requestScreenCaptureAccess() {
+        CGRequestScreenCaptureAccess()
+    }
 
     // swiftlint:disable:next function_body_length cyclomatic_complexity
     func setupKeyboard(keyboard: @escaping (UInt16, Bool, Bool, Bool) -> Bool,

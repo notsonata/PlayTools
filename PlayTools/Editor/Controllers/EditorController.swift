@@ -29,7 +29,13 @@ class EditorController {
     private var undoStack: [KeymappingData] = []
     private var discardOnClose = false
     private var panelHost: UIViewController?
-    private var panelContainer: EditorPanelContainer?
+    var panelContainer: EditorPanelContainer?
+    /// Frozen game screen behind the editor
+    var snapshotView: UIImageView?
+    /// Outlines of the current keymap's screen triggers
+    var triggerOverlay: UIView?
+    /// Shown while dragging out a new screen trigger
+    var regionSelector: UIView?
     private var collapseObserver: AnyCancellable?
     private static let panelWidth: CGFloat = 320
     private static let panelOriginKey = "PlayTools.EditorPanelOrigin"
@@ -83,6 +89,7 @@ class EditorController {
             } else {
                 saveButtons()
             }
+            closeScreenTools()
             removePanel()
             state.recording = nil
             isTyping = false
@@ -109,6 +116,7 @@ class EditorController {
             insertionPoint = nil
             undoStack = []
             refreshState()
+            refreshScreenTools()
         }
         lock.unlock()
     }
@@ -193,6 +201,14 @@ class EditorController {
         state.holdKey = KeymapBindings.shared.holdKey(for: name)
         state.canUndo = !undoStack.isEmpty
         state.selection = selectionInfo()
+        state.labelMode = Element.labelMode
+        state.autoSwitch = KeymapBindings.shared.autoSwitchEnabled
+        let triggers = KeymapBindings.shared.triggers(for: name)
+        if triggers != state.triggers {
+            state.triggers = triggers
+            state.triggerDifferences = [:]
+        }
+        state.hasSnapshot = FileManager.default.fileExists(atPath: EditorController.snapshotURL(for: name).path)
     }
 
     private func selectionInfo() -> EditorSelection? {
@@ -220,7 +236,9 @@ class EditorController {
             return EditorSelection(kind: .dragButton, keyName: model.data.keyName,
                                    dragKey: model.childButton?.data.keyName, size: model.data.transform.size)
         case let model as MouseAreaModel:
-            return EditorSelection(kind: .camera, keyName: model.data.keyName, size: model.data.transform.size)
+            return EditorSelection(kind: .camera, keyName: model.data.keyName, size: model.data.transform.size,
+                                   cameraSensitivity: model.data.sensitivity,
+                                   gameSensitivity: CGFloat(PlaySettings.shared.sensitivity * 100))
         default:
             return nil
         }
@@ -548,6 +566,7 @@ extension EditorController {
                 return
             }
             KeymapBindings.shared.renameKeymap(from: oldName, to: name)
+            EditorController.moveSnapshot(from: oldName, to: name)
             keymap.select(name: name)
             self.refreshState()
         }
@@ -557,6 +576,7 @@ extension EditorController {
         let name = keymap.currentKeymapName
         guard keymap.deleteKeymap(name: name) else { return }
         KeymapBindings.shared.removeKeymap(name)
+        EditorController.removeSnapshotFile(for: name)
         keymap.select(name: keymap.keymapNames[0])
         reloadKeymap()
         Toast.showHint(title: "Deleted “\(name)”")
@@ -600,6 +620,7 @@ extension EditorController {
         }
         undoStack = []
         refreshState()
+        refreshScreenTools()
     }
 
     private func promptName(title: String, initial: String, action: String,

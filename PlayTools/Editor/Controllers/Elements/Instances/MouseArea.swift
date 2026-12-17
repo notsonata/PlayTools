@@ -12,6 +12,11 @@ class MouseAreaModel: ControlModel<MouseArea> {
         data
     }
 
+    /// nil goes back to the game's sensitivity setting
+    func setSensitivity(_ value: CGFloat?) {
+        data.sensitivity = value.map { min(max($0, 1), 100) }
+    }
+
     private func setDraggableButton(code: Int) {
         EditorController.shared.removeControl()
         EditorController.shared.addDraggableButton(CGPoint(

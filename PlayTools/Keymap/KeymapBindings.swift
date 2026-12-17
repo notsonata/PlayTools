@@ -14,6 +14,10 @@ struct KeymapBindingsData: Codable {
     var switchKeys: [String: String] = [:]
     /// Keymap name -> key name that switches to it while held
     var holdKeys: [String: String] = [:]
+    /// Screen regions that switch keymaps automatically. Optional so older files still load.
+    var triggers: [ScreenTrigger]?
+    /// Whether screen triggers are used. Missing means on.
+    var autoSwitch: Bool?
 }
 
 final class KeymapBindings {
@@ -80,6 +84,46 @@ final class KeymapBindings {
         data.holdKeys[keymapName]
     }
 
+    // MARK: - Screen triggers
+
+    var allTriggers: [ScreenTrigger] { data.triggers ?? [] }
+
+    var autoSwitchEnabled: Bool {
+        get { data.autoSwitch ?? true }
+        set {
+            data.autoSwitch = newValue
+            save()
+        }
+    }
+
+    /// True while a hold key is held, so automatic switching leaves the keymap alone
+    var isHolding: Bool { activeHold != nil }
+
+    func triggers(for keymapName: String) -> [ScreenTrigger] {
+        allTriggers.filter { $0.keymap == keymapName }
+    }
+
+    func addTrigger(_ trigger: ScreenTrigger) {
+        data.triggers = allTriggers + [trigger]
+        save()
+    }
+
+    func removeTrigger(id: String) {
+        data.triggers = allTriggers.filter { $0.id != id }
+        save()
+    }
+
+    func setMatch(_ match: ScreenTrigger.Match, forTrigger id: String) {
+        data.triggers = allTriggers.map { trigger in
+            var trigger = trigger
+            if trigger.id == id {
+                trigger.match = match
+            }
+            return trigger
+        }
+        save()
+    }
+
     func clear(_ target: CaptureTarget, for keymapName: String) {
         switch target {
         case .switchKey: data.switchKeys[keymapName] = nil
@@ -92,12 +136,20 @@ final class KeymapBindings {
     func renameKeymap(from oldName: String, to newName: String) {
         data.switchKeys[newName] = data.switchKeys.removeValue(forKey: oldName)
         data.holdKeys[newName] = data.holdKeys.removeValue(forKey: oldName)
+        data.triggers = data.triggers?.map { trigger in
+            var trigger = trigger
+            if trigger.keymap == oldName {
+                trigger.keymap = newName
+            }
+            return trigger
+        }
         save()
     }
 
     func removeKeymap(_ name: String) {
         data.switchKeys[name] = nil
         data.holdKeys[name] = nil
+        data.triggers = data.triggers?.filter { $0.keymap != name }
         save()
     }
 
@@ -134,19 +186,19 @@ final class KeymapBindings {
         if pressed, let target = keymapName(for: key, in: data.switchKeys) {
             activeHold = nil
             swallowRelease.insert(key)
-            switchTo(target, announce: true)
+            switchKeymap(to: target, announce: true)
             return true
         }
 
         if pressed, activeHold == nil, let target = keymapName(for: key, in: data.holdKeys) {
             activeHold = (key, keymap.currentKeymapName)
-            switchTo(target, announce: false)
+            switchKeymap(to: target, announce: false)
             return true
         }
 
         if !pressed, let hold = activeHold, hold.key == key {
             activeHold = nil
-            switchTo(hold.previous, announce: false)
+            switchKeymap(to: hold.previous, announce: false)
             return true
         }
 
@@ -179,7 +231,7 @@ final class KeymapBindings {
         bindings.first { $0.value == key && keymap.hasKeymap(named: $0.key) }?.key
     }
 
-    private func switchTo(_ name: String, announce: Bool) {
+    func switchKeymap(to name: String, announce: Bool) {
         DispatchQueue.main.async {
             guard name != keymap.currentKeymapName, keymap.select(name: name) else { return }
             ActionDispatcher.rebuildKeepingHeldKeys()

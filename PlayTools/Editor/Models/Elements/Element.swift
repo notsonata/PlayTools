@@ -84,6 +84,8 @@ struct Joystick: BaseElement {
 struct MouseArea: BaseElement {
     var keyName: String
     var transform: KeyModelTransform
+    /// Mouse sensitivity for this camera, 1 to 100 like the game setting. Missing uses the game setting.
+    var sensitivity: CGFloat?
     init(transform: KeyModelTransform) {
         self.transform = transform
         self.keyName = "Mouse"
