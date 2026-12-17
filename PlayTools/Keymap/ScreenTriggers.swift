@@ -240,6 +240,6 @@ final class AutoSwitcher {
         value: "Screen Recording needed", comment: "")
     static let permissionText = NSLocalizedString(
         "autoSwitch.permission.text", tableName: "Playtools",
-        value: "Auto switching and snapshots look at the game screen. Allow this game in System Settings › "
-            + "Privacy & Security › Screen & System Audio Recording, then reopen the game.", comment: "")
+        value: "Auto switching and snapshots look at the game screen. In System Settings › Privacy & Security › "
+            + "Screen & System Audio Recording, allow PlayCover, then reopen PlayCover and the game.", comment: "")
 }
