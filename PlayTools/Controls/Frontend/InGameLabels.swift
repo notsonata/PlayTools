@@ -52,7 +52,8 @@ final class InGameLabels {
             return
         }
         let items = InGameLabels.items(in: keymap.currentKeymap)
-        guard !items.isEmpty else {
+        let status = InGameLabels.detectionStatus()
+        guard !items.isEmpty || status != nil else {
             hide()
             return
         }
@@ -74,6 +75,9 @@ final class InGameLabels {
         overlay.subviews.forEach { $0.removeFromSuperview() }
         for item in items {
             InGameLabels.addViews(for: item, to: overlay)
+        }
+        if let status = status {
+            InGameLabels.addStatus(status, to: overlay)
         }
         if overlay.superview !== window {
             overlay.removeFromSuperview()
@@ -133,6 +137,29 @@ final class InGameLabels {
             }
         }
         return items
+    }
+
+    /// "On screen: …" when trying detectors out, or nil when that's off
+    private static func detectionStatus() -> String? {
+        guard KeymapBindings.shared.showDetectionStatus else { return nil }
+        guard KeymapBindings.shared.detectionEnabled else { return "Screen detection is off" }
+        let names = KeymapBindings.shared.detectors
+            .filter { ScreenDetection.shared.isDetected($0.id) }
+            .map(\.name)
+        return names.isEmpty ? "On screen: nothing" : "On screen: " + names.joined(separator: ", ")
+    }
+
+    private static func addStatus(_ text: String, to view: UIView) {
+        let label = UILabel()
+        label.text = "  \(text)  "
+        label.font = .systemFont(ofSize: 12, weight: .semibold)
+        label.textColor = .black
+        label.backgroundColor = UIColor.systemYellow.withAlphaComponent(0.9)
+        label.layer.cornerRadius = 6
+        label.layer.masksToBounds = true
+        let size = label.sizeThatFits(CGSize(width: view.bounds.width - 40, height: 40))
+        label.frame = CGRect(x: (view.bounds.width - size.width) / 2, y: 8, width: size.width, height: size.height + 6)
+        view.addSubview(label)
     }
 
     private static func addViews(for item: Item, to window: UIView) {

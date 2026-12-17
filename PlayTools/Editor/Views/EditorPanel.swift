@@ -64,6 +64,7 @@ final class EditorState: ObservableObject {
     @Published var hasSnapshot = false
     @Published var showingSnapshot = false
     @Published var detectionEnabled = true
+    @Published var showDetectionStatus = false
     /// All of this game's screen detectors
     @Published var detectors: [ScreenDetector] = []
     /// Detector id -> how it scored in the last check
