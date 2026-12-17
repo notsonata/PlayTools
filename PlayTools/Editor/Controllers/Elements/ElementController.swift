@@ -14,6 +14,8 @@ protocol ControlElement: AnyObject {
     func setKey(code: Int)
     func setKey(name: String)
     func resize(down: Bool)
+    /// Sets the size in keymap units (relative to the screen)
+    func setSize(_ size: CGFloat)
     func remove()
 }
 
@@ -60,6 +62,11 @@ class ControlModel<ElementType: BaseElement>: ControlElement {
         let mod = down ? 0.9 : 1/0.9
         data.transform.size = (button.frame.width * CGFloat(mod)).relativeSize
         button.setSize(newSize: data.transform.size.absoluteSize)
+    }
+
+    func setSize(_ size: CGFloat) {
+        data.transform.size = size
+        button.setSize(newSize: size.absoluteSize)
     }
 
     func setKey(code: Int, name: String) {}

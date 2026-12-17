@@ -72,11 +72,49 @@ final class KeymapBindings {
         }
     }
 
-    func describe(_ keymapName: String) -> [String] {
-        var lines: [String] = []
-        if let key = data.switchKeys[keymapName] { lines.append("Switch: \(key)") }
-        if let key = data.holdKeys[keymapName] { lines.append("Hold: \(key)") }
-        return lines
+    func switchKey(for keymapName: String) -> String? {
+        data.switchKeys[keymapName]
+    }
+
+    func holdKey(for keymapName: String) -> String? {
+        data.holdKeys[keymapName]
+    }
+
+    func clear(_ target: CaptureTarget, for keymapName: String) {
+        switch target {
+        case .switchKey: data.switchKeys[keymapName] = nil
+        case .holdKey: data.holdKeys[keymapName] = nil
+        }
+        save()
+    }
+
+    /// Keeps a keymap's keys when it's renamed
+    func renameKeymap(from oldName: String, to newName: String) {
+        data.switchKeys[newName] = data.switchKeys.removeValue(forKey: oldName)
+        data.holdKeys[newName] = data.holdKeys.removeValue(forKey: oldName)
+        save()
+    }
+
+    func removeKeymap(_ name: String) {
+        data.switchKeys[name] = nil
+        data.holdKeys[name] = nil
+        save()
+    }
+
+    /// Assigns a key directly, as the editor does. Returns an error to show, or nil.
+    func assign(_ target: CaptureTarget, key: String, to keymapName: String) -> String? {
+        if KeymapBindings.reservedKeys.contains(key) {
+            return "\(key) can't be used: it's needed for clicking."
+        }
+        // A key does one thing: take it away from any other keymap first
+        data.switchKeys = data.switchKeys.filter { $0.value != key }
+        data.holdKeys = data.holdKeys.filter { $0.value != key }
+        switch target {
+        case .switchKey: data.switchKeys[keymapName] = key
+        case .holdKey: data.holdKeys[keymapName] = key
+        }
+        save()
+        return nil
     }
 
     // MARK: - Handling input
@@ -123,22 +161,11 @@ final class KeymapBindings {
             DispatchQueue.main.async { Toast.showHint(title: "Cancelled") }
             return
         }
-        if KeymapBindings.reservedKeys.contains(key) {
-            DispatchQueue.main.async {
-                Toast.showHint(title: "\(key) can't be used", text: ["It's needed for clicking."])
-            }
+        let name = keymap.currentKeymapName
+        if let error = assign(target, key: key, to: name) {
+            DispatchQueue.main.async { Toast.showHint(title: error) }
             return
         }
-
-        let name = keymap.currentKeymapName
-        // A key does one thing: take it away from any other keymap first
-        data.switchKeys = data.switchKeys.filter { $0.value != key }
-        data.holdKeys = data.holdKeys.filter { $0.value != key }
-        switch target {
-        case .switchKey: data.switchKeys[name] = key
-        case .holdKey: data.holdKeys[name] = key
-        }
-        save()
 
         DispatchQueue.main.async {
             Toast.showHint(title: String(format: NSLocalizedString(

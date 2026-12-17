@@ -89,6 +89,15 @@ class Keymapping {
 
         keymapOrder.removeAll()
 
+        // Older versions could list a keymap twice
+        var config = keymapConfig
+        var seen = Set<URL>()
+        let unique = config.keymapOrder.filter { seen.insert($0).inserted }
+        if unique.count != config.keymapOrder.count {
+            config.keymapOrder = unique
+            keymapConfig = config
+        }
+
         for keymap in keymapConfig.keymapOrder {
             keymapOrder[keymap] = getKeymap(path: keymap)
         }
@@ -121,8 +130,12 @@ class Keymapping {
             let data = try encoder.encode(map)
             try data.write(to: path)
 
-            if !keymapOrder.keys.contains(path) {
+            // Check the config, not just the cache: on first run the cache is still empty,
+            // and checking only it listed the default keymap twice
+            if !keymapConfig.keymapOrder.contains(path) {
                 keymapConfig.keymapOrder.append(path)
+            }
+            if !keymapOrder.keys.contains(path) {
                 keymapOrder[path] = getKeymap(path: path)
             }
         } catch {
@@ -145,6 +158,83 @@ class Keymapping {
         }) else { return false }
         keymapIdx = index
         return true
+    }
+
+    // MARK: - Managing keymaps
+
+    public var keymapNames: [String] {
+        keymapConfig.keymapOrder.map { $0.deletingPathExtension().lastPathComponent }
+    }
+
+    /// The keymap loaded when the game starts
+    public var launchKeymapName: String {
+        keymapConfig.defaultKm.deletingPathExtension().lastPathComponent
+    }
+
+    public func makeLaunchKeymap(name: String) {
+        guard let url = url(named: name) else { return }
+        var config = keymapConfig
+        config.defaultKm = url
+        keymapConfig = config
+    }
+
+    /// Creates a keymap, empty or with `contents`. Returns false if the name is taken.
+    @discardableResult
+    public func createKeymap(name: String, contents: KeymappingData? = nil) -> Bool {
+        let path = constructKeymapPath(name: name)
+        guard !hasKeymap(named: name), !FileManager.default.fileExists(atPath: path.path) else { return false }
+        var map = contents ?? KeymappingData(bundleIdentifier: bundleIdentifier)
+        map.bundleIdentifier = bundleIdentifier
+        setKeymap(path: path, map: map)
+        return hasKeymap(named: name)
+    }
+
+    @discardableResult
+    public func renameKeymap(from oldName: String, to newName: String) -> Bool {
+        let newPath = constructKeymapPath(name: newName)
+        guard let oldPath = url(named: oldName), !hasKeymap(named: newName),
+              !FileManager.default.fileExists(atPath: newPath.path) else { return false }
+        do {
+            try FileManager.default.moveItem(at: oldPath, to: newPath)
+        } catch {
+            print("[PlayTools] Failed to rename keymap: \(error)")
+            return false
+        }
+        var config = keymapConfig
+        if let index = config.keymapOrder.firstIndex(of: oldPath) {
+            config.keymapOrder[index] = newPath
+        }
+        if config.defaultKm == oldPath {
+            config.defaultKm = newPath
+        }
+        keymapConfig = config
+        if let map = keymapOrder.removeValue(forKey: oldPath) {
+            keymapOrder[newPath] = map
+        }
+        return true
+    }
+
+    /// Deletes a keymap. The last keymap can't be deleted.
+    @discardableResult
+    public func deleteKeymap(name: String) -> Bool {
+        var config = keymapConfig
+        guard Set(config.keymapOrder).count > 1, let url = url(named: name),
+              let index = config.keymapOrder.firstIndex(of: url) else { return false }
+        config.keymapOrder.removeAll { $0 == url }
+        if config.defaultKm == url {
+            config.defaultKm = config.keymapOrder[0]
+        }
+        keymapConfig = config
+        keymapOrder.removeValue(forKey: url)
+        try? FileManager.default.removeItem(at: url)
+        if index < keymapIdx || keymapIdx >= config.keymapOrder.count {
+            keymapIdx = max(0, keymapIdx - 1)
+        }
+        return true
+    }
+
+    private func url(named name: String) -> URL? {
+        keymapConfig.keymapOrder.first { $0.deletingPathExtension().lastPathComponent == name }
     }
 
     public func nextKeymap() {

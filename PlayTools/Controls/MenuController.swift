@@ -32,25 +32,17 @@ extension UIApplication {
 
     @objc
     func removeElement(_ sender: AnyObject) {
-        EditorController.shared.removeControl()
+        EditorController.shared.deleteSelected()
     }
 
     @objc
     func cycleButtonBehavior(_ sender: AnyObject) {
-        guard let model = EditorController.shared.focusedControl as? ButtonModel else {
-            Toast.showHint(title: "Select a button first")
-            return
-        }
-        model.cycleBehavior()
+        EditorController.shared.cycleBehavior()
     }
 
     @objc
     func rotateSwipe(_ sender: AnyObject) {
-        guard let model = EditorController.shared.focusedControl as? ButtonModel else {
-            Toast.showHint(title: "Select a button first")
-            return
-        }
-        model.rotateSwipe()
+        EditorController.shared.rotateSwipe()
     }
 
     @objc
@@ -70,12 +62,12 @@ extension UIApplication {
 
     @objc
     func upscaleElement(_ sender: AnyObject) {
-        EditorController.shared.focusedControl?.resize(down: false)
+        EditorController.shared.resizeSelected(down: false)
     }
 
     @objc
     func downscaleElement(_ sender: AnyObject) {
-        EditorController.shared.focusedControl?.resize(down: true)
+        EditorController.shared.resizeSelected(down: true)
     }
 
     // put a mark in the toucher log, so as to align with tester description

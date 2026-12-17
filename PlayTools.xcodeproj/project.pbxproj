@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		FCC33C5C3CB91A9A287DDDE3 /* EditorPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E45033199FD1A96AB795EE3D /* EditorPanel.swift */; };
 		BB45078F4A0C05DA1AE36C22 /* ButtonBehaviorActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52CCD5FA31FE764249DFD720 /* ButtonBehaviorActions.swift */; };
 		6F5958A2D56CC4D9FC061538 /* KeymapBindings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A72BD156847FA96DB0126C63 /* KeymapBindings.swift */; };
 		2847AE48298EFC0F00B0F983 /* PlayScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2847AE47298EFC0F00B0F983 /* PlayScreen.swift */; };
@@ -107,6 +108,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		E45033199FD1A96AB795EE3D /* EditorPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPanel.swift; sourceTree = "<group>"; };
 		52CCD5FA31FE764249DFD720 /* ButtonBehaviorActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ButtonBehaviorActions.swift; sourceTree = "<group>"; };
 		A72BD156847FA96DB0126C63 /* KeymapBindings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeymapBindings.swift; sourceTree = "<group>"; };
 		2847AE47298EFC0F00B0F983 /* PlayScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayScreen.swift; sourceTree = "<group>"; };
@@ -243,6 +245,7 @@
 				AA71978C287A481500623C15 /* CircleMenu */,
 				AA71979D287A481500623C15 /* EditorCircleMenu.swift */,
 				954389CB2B39F03D00B063BB /* EditorView.swift */,
+				E45033199FD1A96AB795EE3D /* EditorPanel.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -733,6 +736,7 @@
 				B1271729288284BE0025112B /* DiscordActivity.swift in Sources */,
 				EEB248592B81D074000C230A /* PlayedAppleDB.swift in Sources */,
 				954389CC2B39F03D00B063BB /* EditorView.swift in Sources */,
+				FCC33C5C3CB91A9A287DDDE3 /* EditorPanel.swift in Sources */,
 				954389C22B38922400B063BB /* MouseArea.swift in Sources */,
 				AA7197AB287A481500623C15 /* Element.swift in Sources */,
 				AA7197AE287A481500623C15 /* EditorCircleMenu.swift in Sources */,

@@ -41,6 +41,10 @@ class ChildButtonModel: ControlModel<Button> {
         parent.button.model?.resize(down: down)
     }
 
+    override func setSize(_ size: CGFloat) {
+        parent.button.model?.setSize(size)
+    }
+
     override func focus(_ focus: Bool) {
         if focus {
             parent.unfocusChildren()
