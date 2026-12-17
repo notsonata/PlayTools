@@ -13,6 +13,9 @@ class PlayInput {
 
     @objc func drainMainDispatchQueue() {
         _dispatch_main_queue_callback_4CF(nil)
+        if PlaySettings.shared.keymapping {
+            CursorPeek.shared.poll()
+        }
     }
 
     func initialize() {
