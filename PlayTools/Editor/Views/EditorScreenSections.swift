@@ -16,9 +16,11 @@ struct EditorViewSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Toggle(text("editor.view.labels", "Labels instead of circles"), isOn: Binding(
-                get: { state.labelMode },
-                set: { editor.setLabelMode($0) }))
+            Toggle(text("editor.view.inGameLabels", "Show labels while playing"), isOn: Binding(
+                get: { state.inGameLabels },
+                set: { editor.setInGameLabels($0) }))
+            hint(text("editor.view.inGameLabels.help",
+                      "Select an element to give it a label in the editor, while playing, or both."))
 
             HStack(spacing: 6) {
                 SwiftUI.Button {
