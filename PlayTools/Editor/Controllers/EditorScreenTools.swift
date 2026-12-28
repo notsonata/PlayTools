@@ -60,8 +60,11 @@ extension EditorController {
                      completion: @escaping ([CGImage]) -> Void) {
         guard let plugin = AKInterface.shared else { return }
         guard plugin.screenCaptureAllowed else {
-            plugin.requestScreenCaptureAccess()
-            Toast.showHint(title: ScreenDetection.permissionTitle, text: [ScreenDetection.permissionText])
+            // PlayCover's setup screen explains it when PlayCover takes the request: no hint on top
+            AKInterface.requestScreenCaptureAccess { handled in
+                guard !handled else { return }
+                Toast.showHint(title: ScreenDetection.permissionTitle, text: [ScreenDetection.permissionText])
+            }
             return
         }
         guard !state.capturing else { return }
@@ -100,8 +103,6 @@ extension EditorController {
 
     // MARK: - Snapshot
 
-    static let showSnapshotKey = "PlayTools.EditorShowSnapshot"
-
     static func snapshotURL(for keymapName: String) -> URL {
         keymap.baseURL.appendingPathComponent(".snapshots", isDirectory: true)
             .appendingPathComponent(keymapName).appendingPathExtension("png")
@@ -115,24 +116,40 @@ extension EditorController {
         try? FileManager.default.removeItem(at: snapshotURL(for: keymapName))
     }
 
-    /// Freezes the game screen behind the editor, and keeps it for this keymap
+    /// Captures the game, keeps it for this keymap and shows it behind the editor. The only way a
+    /// snapshot is taken: opening the editor never captures anything.
     func takeSnapshot() {
         let name = keymap.currentKeymapName
+        let session = editorSession
         captureGame(maxWidth: 0) { image in
             guard let image = image else { return }
             let picture = UIImage(cgImage: image)
             let url = EditorController.snapshotURL(for: name)
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                      withIntermediateDirectories: true)
-            try? picture.pngData()?.write(to: url, options: .atomic)
-            UserDefaults.standard.set(true, forKey: EditorController.showSnapshotKey)
+            do {
+                try picture.pngData()?.writeReplacing(url)
+            } catch {
+                NSLog("[PlayTools] Failed to save snapshot: \(error)")
+                DispatchQueue.main.async {
+                    Toast.showOver(msg: "Couldn't save the snapshot: \(error.localizedDescription)")
+                }
+            }
+            // Kept even if the editor closed meanwhile, but only shown in the session and keymap it was
+            // taken for. From an earlier session it's still offered (Show, Retake), just not put up.
+            guard self.editorMode, keymap.currentKeymapName == name else { return }
+            guard self.editorSession == session else {
+                self.refreshState()
+                return
+            }
+            self.showSavedSnapshot = true
             self.showSnapshot(picture)
             self.refreshState()
         }
     }
 
     func setSnapshotVisible(_ visible: Bool) {
-        UserDefaults.standard.set(visible, forKey: EditorController.showSnapshotKey)
+        showSavedSnapshot = visible
         refreshScreenTools()
     }
 
@@ -143,8 +160,7 @@ extension EditorController {
         refreshScreenTools()
     }
 
-    /// `saved`: this keymap's snapshot, rather than the game frozen when the editor opened
-    func showSnapshot(_ picture: UIImage, saved: Bool = true) {
+    func showSnapshot(_ picture: UIImage) {
         guard let window = editorWindow else { return }
         let imageView = snapshotView ?? UIImageView(frame: window.bounds)
         imageView.image = picture
@@ -156,7 +172,7 @@ extension EditorController {
             window.insertSubview(imageView, at: 0)
         }
         snapshotView = imageView
-        state.showingSnapshot = saved
+        state.showingSnapshot = true
     }
 
     func hideSnapshot() {
@@ -171,54 +187,28 @@ extension EditorController {
 
     // MARK: - Opening, closing, changing keymaps
 
-    private static let freezeKey = "PlayTools.EditorFreeze"
-
-    /// Freeze the game screen when the editor opens. On unless turned off.
-    static var freezeOnOpen: Bool {
-        UserDefaults.standard.object(forKey: freezeKey) as? Bool ?? true
-    }
-
-    func setFreezeOnOpen(_ enabled: Bool) {
-        UserDefaults.standard.set(enabled, forKey: EditorController.freezeKey)
-        refreshState()
-        refreshScreenTools()
-    }
-
-    /// Shows the current keymap's snapshot if wanted, or else the frozen game, and detector outlines
+    /// Shows the current keymap's snapshot if it was asked for in this editor session (Take Snapshot or
+    /// Show), else the live game, and detector outlines
     func refreshScreenTools() {
         let url = EditorController.snapshotURL(for: keymap.currentKeymapName)
-        if UserDefaults.standard.bool(forKey: EditorController.showSnapshotKey),
-           let picture = UIImage(contentsOfFile: url.path) {
+        if showSavedSnapshot, let picture = UIImage(contentsOfFile: url.path) {
             showSnapshot(picture)
-        } else if EditorController.freezeOnOpen {
-            if let frame = frozenFrame {
-                showSnapshot(frame, saved: false)
-            } else {
-                hideSnapshot()
-                freezeGame()
-            }
         } else {
             hideSnapshot()
         }
         cancelDetectorSelection()
         updateDetectorOverlay()
-    }
-
-    /// Captures the game once, right as the editor opens, and keeps it behind the editor
-    private func freezeGame() {
-        captureGame(maxWidth: 0) { image in
-            guard let image = image, self.editorMode else { return }
-            let frame = UIImage(cgImage: image)
-            self.frozenFrame = frame
-            if self.snapshotView == nil {
-                self.showSnapshot(frame, saved: false)
-            }
+        // Until Check is used: how detectors scored in the last check while playing
+        if state.detectorScores.isEmpty {
+            state.detectorScores = ScreenDetection.shared.lastScores
         }
     }
 
     func closeScreenTools() {
         cancelDetectorSelection()
-        frozenFrame = nil
+        // The next time the editor opens it shows the live game again
+        showSavedSnapshot = false
+        editorSession += 1
         hideSnapshot()
         triggerOverlay?.removeFromSuperview()
         triggerOverlay = nil
@@ -318,7 +308,7 @@ extension EditorController {
                     originX: Double(region.minX), originY: Double(region.minY),
                     width: Double(region.width), height: Double(region.height),
                     columns: grid.columns, rows: grid.rows, samples: samples, match: .normal,
-                    keymap: nil, showsPointer: nil))
+                    keymap: nil, showsPointer: nil, captureAspect: DetectorSampler.aspect(of: first)))
                 self.refreshState()
                 self.updateDetectorOverlay()
                 Toast.showHint(title: String(format: text("editor.detector.added", "“%@” added"), name),
@@ -332,10 +322,14 @@ extension EditorController {
     /// Another reference capture, ideally with different game world behind the UI
     func addDetectorSample(id: String) {
         guard let detector = KeymapBindings.shared.detector(id: id) else { return }
-        // Always the live game: another capture of the frozen screen would add nothing
+        // Always the live game: another capture of the snapshot would add nothing
         captureGame(maxWidth: DetectorSampler.captureWidth) { image in
-            guard let image = image.flatMap(DetectorSampler.normalized),
-                  let sample = DetectorSampler.sample(image, rect: detector.rect,
+            guard let image = image.flatMap(DetectorSampler.normalized) else { return }
+            // In a window of another shape: where the region is found now, or else where it's expected
+            let references = ScreenDetection.shared.references
+            _ = references.scores([detector], in: image, searchNow: true)
+            let rect = references.region(of: detector, aspect: DetectorSampler.aspect(of: image))
+            guard let sample = DetectorSampler.sample(image, rect: rect,
                                                       columns: detector.columns, rows: detector.rows) else { return }
             KeymapBindings.shared.updateDetector(id: id) { detector in
                 detector.samples = Array((detector.samples + [sample]).suffix(EditorController.maxSamples))
@@ -375,6 +369,15 @@ extension EditorController {
         refreshState()
     }
 
+    /// Compare the region pixel by pixel instead of by its outlines. Takes effect at the next check.
+    func setDetectorComparesPixels(id: String, _ pixels: Bool) {
+        KeymapBindings.shared.updateDetector(id: id) { $0.method = pixels ? ScreenDetector.pixelsMethod : nil }
+        // Its score was worked out the other way
+        state.detectorScores[id] = nil
+        ScreenDetection.shared.forgetScore(id: id)
+        refreshState()
+    }
+
     func setDetectorShowsPointer(id: String, _ enabled: Bool) {
         KeymapBindings.shared.updateDetector(id: id) { $0.showsPointer = enabled ? true : nil }
         refreshState()
@@ -385,7 +388,9 @@ extension EditorController {
         let detectors = KeymapBindings.shared.detectors
         referenceImages(count: 1) { images in
             guard let image = images.first else { return }
-            self.state.detectorScores = ScreenDetection.shared.references.scores(detectors, in: image)
+            self.state.detectorScores = ScreenDetection.shared.references.scores(detectors, in: image,
+                                                                                 searchNow: true)
+            self.updateDetectorOverlay()
         }
     }
 
@@ -399,9 +404,11 @@ extension EditorController {
         overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         overlay.isUserInteractionEnabled = false
         let bounds = window.bounds
+        let aspect = Double(bounds.width / bounds.height)
         for detector in detectors {
-            let rect = CGRect(x: detector.originX * bounds.width, y: detector.originY * bounds.height,
-                              width: detector.width * bounds.width, height: detector.height * bounds.height)
+            let region = ScreenDetection.shared.references.region(of: detector, aspect: aspect)
+            let rect = CGRect(x: region.minX * bounds.width, y: region.minY * bounds.height,
+                              width: region.width * bounds.width, height: region.height * bounds.height)
             let outline = CAShapeLayer()
             outline.path = UIBezierPath(rect: rect).cgPath
             outline.strokeColor = UIColor.systemYellow.cgColor

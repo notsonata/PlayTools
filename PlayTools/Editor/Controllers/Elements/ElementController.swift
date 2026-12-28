@@ -83,6 +83,9 @@ class ControlModel<ElementType: BaseElement>: ControlElement {
         if newY > 0 && newY < screen.height {
             data.transform.yCoord = newY.relativeY
         }
+        // Moved by hand: its anchors are worked out again from where it ends up
+        data.transform.horizontalAnchor = nil
+        data.transform.verticalAnchor = nil
         button.setCenterXY(newX: newX, newY: newY)
     }
 

@@ -42,8 +42,9 @@ class PlayInput {
         let main = OperationQueue.main
 
         centre.addObserver(forName: NSNotification.Name(rawValue: "NSWindowDidBecomeKeyNotification"), object: nil,
-            queue: main) { _ in
-            if mode.cursorHidden() {
+            queue: main) { notification in
+            // Another window of the game becoming key mustn't pull the cursor to the game window
+            if mode.cursorHidden() && AKInterface.isGameWindow(notification.object as? NSObject) {
                 AKInterface.shared!.warpCursor()
             }
         }

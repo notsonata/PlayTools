@@ -24,6 +24,10 @@ public class EditorMouseEventAdapter: MouseEventAdapter {
     }
 
     public func handleOtherButton(id: Int, pressed: Bool) -> Bool {
+        if !pressed {
+            // A hold on this button from before the editor opened still ends. Nothing reaches the game.
+            KeymapBindings.shared.forgetHeldKey(EditorMouseEventAdapter.getMouseButtonName(id))
+        }
         if pressed {
             let name = EditorMouseEventAdapter.getMouseButtonName(id)
             // asynced to return quickly. Editor contains UI operation so main queue.
