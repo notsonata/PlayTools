@@ -113,6 +113,10 @@ public class ActionDispatcher {
     static public func build() {
         clear()
 
+        if PlaySettings.shared.nativeInput {
+            return
+        }
+
         actions.append(FakeMouseAction())
 
         // current keymap version is 2.0.x.

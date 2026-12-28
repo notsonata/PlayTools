@@ -25,7 +25,10 @@ let settings = PlaySettings.shared
 
     lazy var discordActivity = settingsData.discordActivity
 
-    lazy var keymapping = settingsData.keymapping
+    /// The game gets the real mouse and keyboard. Replaces keymapping.
+    @objc lazy var nativeInput = settingsData.nativeInput ?? false
+
+    lazy var keymapping = settingsData.keymapping && !nativeInput
 
     lazy var notch = settingsData.notch
 
@@ -98,7 +101,7 @@ let settings = PlaySettings.shared
 
     @objc lazy var limitMotionUpdateFrequency = settingsData.limitMotionUpdateFrequency
 
-    @objc lazy var disableBuiltinMouse = settingsData.disableBuiltinMouse
+    @objc lazy var disableBuiltinMouse = settingsData.disableBuiltinMouse && !nativeInput
 
     /// Key that shows the pointer while held: command, control, shift or off
     @objc lazy var cursorPeekKey = (settingsData.cursorPeekKey ?? "command") as NSString
@@ -144,6 +147,7 @@ struct AppSettingsData: Codable {
     var disableBuiltinMouse = false
     // Optional so settings written by an older PlayCover, without this key, still load
     var cursorPeekKey: String?
+    var nativeInput: Bool?
     var resizableAspectRatioType = 0
     var resizableAspectRatioWidth = 0
     var resizableAspectRatioHeight = 0

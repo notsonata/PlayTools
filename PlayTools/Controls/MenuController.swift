@@ -101,6 +101,11 @@ extension UIApplication {
     }
 
     @objc
+    func showNativeInputStatus(_ sender: AnyObject) {
+        NativeInput.shared.showStatus()
+    }
+
+    @objc
     func hideCursor(_ sender: AnyObject) {
         AKInterface.shared!.hideCursorMove()
     }
@@ -240,7 +245,26 @@ class MenuController {
         if Toucher.logEnabled {
             builder.insertSibling(MenuController.debuggingMenu(), afterMenu: .view)
         }
-        builder.insertSibling(MenuController.keymappingMenu(), afterMenu: .view)
+        // Without the Keymapping menu, none of its shortcuts work either
+        if PlaySettings.shared.nativeInput {
+            builder.insertSibling(MenuController.nativeInputMenu(), afterMenu: .view)
+        } else {
+            builder.insertSibling(MenuController.keymappingMenu(), afterMenu: .view)
+        }
+    }
+
+    static func nativeInputMenu() -> UIMenu {
+        UIMenu(title: NSLocalizedString("menu.nativeInput", tableName: "Playtools",
+                                        value: "Native Input", comment: ""),
+               identifier: .nativeInputMenu,
+               children: [
+                UIKeyCommand(title: NSLocalizedString("menu.nativeInput.status", tableName: "Playtools",
+                                                      value: "Show What the Game Receives", comment: ""),
+                             action: #selector(UIApplication.showNativeInputStatus(_:)),
+                             input: "I",
+                             modifierFlags: .command),
+                rotationMenu()
+               ])
     }
 
     static func debuggingMenu() -> UIMenu {
@@ -294,6 +318,29 @@ class MenuController {
         )
     }
 
+    class func rotationMenu() -> UIMenu {
+        // Every rotation item calls the *same selector*, passing its index in propertyList
+        let rotationMenuItems = [
+            "Landscape Left (0°)", "Portrait (90°)", "Landscape Right (180°)", "Portrait Upside Down (270°)"
+        ].enumerated().map { (index, title) in
+            UIKeyCommand(
+                title: title, image: nil,
+                action: #selector(UIApplication.rotateView(_:)),
+                input: "\(index + 1)",
+                modifierFlags: [.command, .shift], // ⌘⇧1–4
+                propertyList: ["rotationIndex": index]
+            )
+        }
+
+        return UIMenu(
+            title: NSLocalizedString("menu.keymapping.rotateDisplay", tableName: "Playtools",
+                              value: "Rotate display area", comment: ""), image: nil,
+            identifier: .rotationOptionsMenu,
+            options: [],
+            children: rotationMenuItems
+        )
+    }
+
     class func keymappingMenu() -> UIMenu {
         let keyCommands = [
             "K",                            // Toggle keymap editor
@@ -317,33 +364,12 @@ class MenuController {
             )
         }
 
-        // Every rotation item calls the *same selector*, passing its index in propertyList
-        let rotationMenuItems = [
-            "Landscape Left (0°)", "Portrait (90°)", "Landscape Right (180°)", "Portrait Upside Down (270°)"
-        ].enumerated().map { (index, title) in
-            UIKeyCommand(
-                title: title, image: nil,
-                action: #selector(UIApplication.rotateView(_:)),
-                input: "\(index + 1)",
-                modifierFlags: [.command, .shift], // ⌘⇧1–4
-                propertyList: ["rotationIndex": index]
-            )
-        }
-
-        let rotationMenu = UIMenu(
-            title: NSLocalizedString("menu.keymapping.rotateDisplay", tableName: "Playtools",
-                              value: "Rotate display area", comment: ""), image: nil,
-            identifier: .rotationOptionsMenu,
-            options: [],
-            children: rotationMenuItems
-        )
-
         // Combine all menus
         let arrowKeysGroup = UIMenu(
             title: "", image: nil,
             identifier: .keymappingOptionsMenu,
             options: .displayInline,
-            children: arrowKeyChildrenCommands + [rotationMenu, keymapSwitchingMenu()]
+            children: arrowKeyChildrenCommands + [rotationMenu(), keymapSwitchingMenu()]
         )
 
         return UIMenu(title: NSLocalizedString("menu.keymapping", tableName: "Playtools",
@@ -357,6 +383,7 @@ class MenuController {
 extension UIMenu.Identifier {
     static var keymappingMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.editor") }
     static var keymappingOptionsMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.keymapping") }
+    static var nativeInputMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.native") }
     static var debuggingMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.debug") }
     static var debuggingOptionsMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.debugging") }
     static var rotationOptionsMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.rotation") }
