@@ -7,6 +7,7 @@
 #import <GameController/GameController.h>
 #import <objc/runtime.h>
 #import <stdatomic.h>
+#import <stdbool.h>
 
 static atomic_bool mouseOn = false;
 static atomic_bool keyboardOn = true;
