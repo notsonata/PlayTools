@@ -235,9 +235,11 @@ class MenuController {
         if Toucher.logEnabled {
             builder.insertSibling(MenuController.debuggingMenu(), afterMenu: .view)
         }
-        builder.insertSibling(MenuController.keymappingMenu(), afterMenu: .view)
+        // Without the Keymapping menu, none of its shortcuts work either
         if PlaySettings.shared.nativeInput {
             builder.insertSibling(MenuController.nativeInputMenu(), afterMenu: .view)
+        } else {
+            builder.insertSibling(MenuController.keymappingMenu(), afterMenu: .view)
         }
     }
 
@@ -250,7 +252,8 @@ class MenuController {
                                                       value: "Show What the Game Receives", comment: ""),
                              action: #selector(UIApplication.showNativeInputStatus(_:)),
                              input: "I",
-                             modifierFlags: .command)
+                             modifierFlags: .command),
+                rotationMenu()
                ])
     }
 
@@ -305,6 +308,29 @@ class MenuController {
         )
     }
 
+    class func rotationMenu() -> UIMenu {
+        // Every rotation item calls the *same selector*, passing its index in propertyList
+        let rotationMenuItems = [
+            "Landscape Left (0°)", "Portrait (90°)", "Landscape Right (180°)", "Portrait Upside Down (270°)"
+        ].enumerated().map { (index, title) in
+            UIKeyCommand(
+                title: title, image: nil,
+                action: #selector(UIApplication.rotateView(_:)),
+                input: "\(index + 1)",
+                modifierFlags: [.command, .shift], // ⌘⇧1–4
+                propertyList: ["rotationIndex": index]
+            )
+        }
+
+        return UIMenu(
+            title: NSLocalizedString("menu.keymapping.rotateDisplay", tableName: "Playtools",
+                              value: "Rotate display area", comment: ""), image: nil,
+            identifier: .rotationOptionsMenu,
+            options: [],
+            children: rotationMenuItems
+        )
+    }
+
     class func keymappingMenu() -> UIMenu {
         let keyCommands = [
             "K",                            // Toggle keymap editor
@@ -328,33 +354,12 @@ class MenuController {
             )
         }
 
-        // Every rotation item calls the *same selector*, passing its index in propertyList
-        let rotationMenuItems = [
-            "Landscape Left (0°)", "Portrait (90°)", "Landscape Right (180°)", "Portrait Upside Down (270°)"
-        ].enumerated().map { (index, title) in
-            UIKeyCommand(
-                title: title, image: nil,
-                action: #selector(UIApplication.rotateView(_:)),
-                input: "\(index + 1)",
-                modifierFlags: [.command, .shift], // ⌘⇧1–4
-                propertyList: ["rotationIndex": index]
-            )
-        }
-
-        let rotationMenu = UIMenu(
-            title: NSLocalizedString("menu.keymapping.rotateDisplay", tableName: "Playtools",
-                              value: "Rotate display area", comment: ""), image: nil,
-            identifier: .rotationOptionsMenu,
-            options: [],
-            children: rotationMenuItems
-        )
-
         // Combine all menus
         let arrowKeysGroup = UIMenu(
             title: "", image: nil,
             identifier: .keymappingOptionsMenu,
             options: .displayInline,
-            children: arrowKeyChildrenCommands + [rotationMenu, keymapSwitchingMenu()]
+            children: arrowKeyChildrenCommands + [rotationMenu(), keymapSwitchingMenu()]
         )
 
         return UIMenu(title: NSLocalizedString("menu.keymapping", tableName: "Playtools",

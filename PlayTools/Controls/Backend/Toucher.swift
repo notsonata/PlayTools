@@ -22,6 +22,10 @@ class Toucher {
     static func touchcam(point: CGPoint, phase: UITouch.Phase, tid: inout Int?,
                          // Name info for debug use
                          actionName: String, keyName: String) {
+        // Every fake touch goes through here. With native input the game only gets real input.
+        if PlaySettings.shared.nativeInput {
+            return
+        }
         if phase == UITouch.Phase.began {
             if tid != nil {
                 return
