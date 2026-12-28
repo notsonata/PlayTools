@@ -15,6 +15,8 @@ class PlayInput {
         _dispatch_main_queue_callback_4CF(nil)
         if PlaySettings.shared.keymapping {
             CursorPeek.shared.poll()
+        } else if PlaySettings.shared.nativeInput {
+            NativeInput.shared.poll()
         }
     }
 
@@ -25,6 +27,11 @@ class PlayInput {
 
         if PlaySettings.shared.disableBuiltinMouse {
             simulateGCMouseDisconnect()
+        }
+
+        if PlaySettings.shared.nativeInput {
+            NativeInput.shared.initialize()
+            return
         }
 
         if !PlaySettings.shared.keymapping {

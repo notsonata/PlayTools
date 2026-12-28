@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A1C0DE000000000000000011 /* NativeInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE000000000000000001 /* NativeInput.swift */; };
+		A1C0DE000000000000000012 /* PTNativeInput.m in Sources */ = {isa = PBXBuildFile; fileRef = A1C0DE000000000000000002 /* PTNativeInput.m */; };
+		A1C0DE000000000000000013 /* PTNativeInput.h in Headers */ = {isa = PBXBuildFile; fileRef = A1C0DE000000000000000003 /* PTNativeInput.h */; };
 		1CAFBF5F7252705C9B0E8C02 /* CursorPeek.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07AB0C1453483F13B414C2E9 /* CursorPeek.swift */; };
 		0591F01F354570CEB7171A1A /* InGameLabels.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4247070A011883688FD36D9 /* InGameLabels.swift */; };
 		E234D98CEE5E7AE3636EE3AB /* EditorPanelContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7AC8695526930B4D115B9C8 /* EditorPanelContainer.swift */; };
@@ -118,6 +121,9 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A1C0DE000000000000000001 /* NativeInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeInput.swift; sourceTree = "<group>"; };
+		A1C0DE000000000000000002 /* PTNativeInput.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PTNativeInput.m; sourceTree = "<group>"; };
+		A1C0DE000000000000000003 /* PTNativeInput.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PTNativeInput.h; sourceTree = "<group>"; };
 		07AB0C1453483F13B414C2E9 /* CursorPeek.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorPeek.swift; sourceTree = "<group>"; };
 		D4247070A011883688FD36D9 /* InGameLabels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InGameLabels.swift; sourceTree = "<group>"; };
 		E7AC8695526930B4D115B9C8 /* EditorPanelContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPanelContainer.swift; sourceTree = "<group>"; };
@@ -240,6 +246,16 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		A1C0DE000000000000000020 /* NativeInput */ = {
+			isa = PBXGroup;
+			children = (
+				A1C0DE000000000000000001 /* NativeInput.swift */,
+				A1C0DE000000000000000002 /* PTNativeInput.m */,
+				A1C0DE000000000000000003 /* PTNativeInput.h */,
+			);
+			path = NativeInput;
+			sourceTree = "<group>";
+		};
 		6E76639928D0FA6F00DE4AF9 /* AKInterface */ = {
 			isa = PBXGroup;
 			children = (
@@ -503,6 +519,7 @@
 				9562D1702AB51B41002C329D /* Frontend */,
 				AA719757287A480C00623C15 /* MenuController.swift */,
 				AA719755287A480C00623C15 /* PlayInput.swift */,
+				A1C0DE000000000000000020 /* NativeInput */,
 				9562D16E2AB50D34002C329D /* ActionDispatcher.swift */,
 			);
 			path = Controls;
@@ -613,6 +630,7 @@
 				AA719862287A81A000623C15 /* UITouch-KIFAdditions.h in Headers */,
 				AA71986B287A81A000623C15 /* UIApplication+Private.h in Headers */,
 				AA71986D287A81A000623C15 /* PTFakeMetaTouch.h in Headers */,
+				A1C0DE000000000000000013 /* PTNativeInput.h in Headers */,
 				AA719870287A81A000623C15 /* UIEvent+Private.h in Headers */,
 				AA71970E287A44D200623C15 /* PlayLoader.h in Headers */,
 				AA719872287A81A000623C15 /* UITouch+Private.h in Headers */,
@@ -783,6 +801,8 @@
 				B46C02C72C634AB5007637AB /* BatteryLevel.m in Sources */,
 				9562D1792AB64458002C329D /* ModeAutomaton.swift in Sources */,
 				1CAFBF5F7252705C9B0E8C02 /* CursorPeek.swift in Sources */,
+				A1C0DE000000000000000011 /* NativeInput.swift in Sources */,
+				A1C0DE000000000000000012 /* PTNativeInput.m in Sources */,
 				0591F01F354570CEB7171A1A /* InGameLabels.swift in Sources */,
 				AA71970D287A44D200623C15 /* PlaySettings.swift in Sources */,
 				95D474FB2C0BA77B0072797F /* JoystickElement.swift in Sources */,

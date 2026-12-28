@@ -101,6 +101,11 @@ extension UIApplication {
     }
 
     @objc
+    func showNativeInputStatus(_ sender: AnyObject) {
+        NativeInput.shared.showStatus()
+    }
+
+    @objc
     func hideCursor(_ sender: AnyObject) {
         AKInterface.shared!.hideCursorMove()
     }
@@ -231,6 +236,22 @@ class MenuController {
             builder.insertSibling(MenuController.debuggingMenu(), afterMenu: .view)
         }
         builder.insertSibling(MenuController.keymappingMenu(), afterMenu: .view)
+        if PlaySettings.shared.nativeInput {
+            builder.insertSibling(MenuController.nativeInputMenu(), afterMenu: .view)
+        }
+    }
+
+    static func nativeInputMenu() -> UIMenu {
+        UIMenu(title: NSLocalizedString("menu.nativeInput", tableName: "Playtools",
+                                        value: "Native Input", comment: ""),
+               identifier: .nativeInputMenu,
+               children: [
+                UIKeyCommand(title: NSLocalizedString("menu.nativeInput.status", tableName: "Playtools",
+                                                      value: "Show What the Game Receives", comment: ""),
+                             action: #selector(UIApplication.showNativeInputStatus(_:)),
+                             input: "I",
+                             modifierFlags: .command)
+               ])
     }
 
     static func debuggingMenu() -> UIMenu {
@@ -347,6 +368,7 @@ class MenuController {
 extension UIMenu.Identifier {
     static var keymappingMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.editor") }
     static var keymappingOptionsMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.keymapping") }
+    static var nativeInputMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.native") }
     static var debuggingMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.debug") }
     static var debuggingOptionsMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.debugging") }
     static var rotationOptionsMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.rotation") }
