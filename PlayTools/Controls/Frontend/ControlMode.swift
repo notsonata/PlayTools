@@ -26,6 +26,16 @@ public class ControlMode: Equatable {
     private var mouseAdapter: MouseEventAdapter!
     private var controllerAdapter: ControllerEventAdapter!
     private var keyWindowObserver: NSObjectProtocol?
+    /// A mouse button held down: the adapter that took its press, which also gets its release so the keymap
+    /// lets go of exactly what the press did, and whether the press reached the game
+    private struct ButtonPress {
+        var adapter: MouseEventAdapter?
+        let left: Bool
+        let reachedGame: Bool
+    }
+    /// Mouse buttons held down, by button number. Kept across mode changes: a release goes where its press
+    /// went, whatever the mode is when it comes.
+    private var buttonPresses: [Int: ButtonPress] = [:]
 
     public func cursorHidden() -> Bool {
         return mouseAdapter?.cursorHidden() ?? false
@@ -48,6 +58,7 @@ public class ControlMode: Equatable {
         // Mouse polling rate as high as 1000 causes issue to some games
         setupMouseMoved(maxPollingRate: 125)
         setupMouseButtons()
+        setupFocusLoss()
 
         if PlaySettings.shared.resizableWindow {
             initializeResizableWindowSupport()
@@ -86,6 +97,13 @@ public class ControlMode: Equatable {
                 self.controllerAdapter.handleValueChanged(profile, element)
             }
         }
+        // A controller that disconnects mid-press would leave its touches held
+        centre.addObserver(forName: NSNotification.Name.GCControllerDidDisconnect, object: nil, queue: main) { _ in
+            // Other modes have already released every touch, so only the held keys and hold bindings
+            // are cleared there; the keymap only receives releases while it's in use
+            let dispatch = self.controllerAdapter is TouchscreenControllerEventAdapter
+            TouchscreenControllerEventAdapter.releaseHeldInputs(dispatch: dispatch)
+        }
     }
 
     private func setupKeyboard() {
@@ -109,17 +127,71 @@ public class ControlMode: Equatable {
     }
 
     private func setupMouseButtons() {
-        AKInterface.shared!.setupMouseButton(left: true, right: false, { _, pressed in
-            self.mouseAdapter.handleLeftButton(pressed: pressed)
+        AKInterface.shared!.setupMouseButton(left: true, right: false, { id, pressed in
+            self.routeButton(id, pressed: pressed, left: true)
         })
 
         AKInterface.shared!.setupMouseButton(left: false, right: false, { id, pressed in
-            self.mouseAdapter.handleOtherButton(id: id, pressed: pressed)
+            self.routeButton(id, pressed: pressed, left: false)
         })
 
         AKInterface.shared!.setupMouseButton(left: false, right: true, { id, pressed in
-            self.mouseAdapter.handleOtherButton(id: id, pressed: pressed)
+            self.routeButton(id, pressed: pressed, left: false)
         })
+    }
+
+    private static func send(_ adapter: MouseEventAdapter, _ id: Int, pressed: Bool, left: Bool) -> Bool {
+        left ? adapter.handleLeftButton(pressed: pressed) : adapter.handleOtherButton(id: id, pressed: pressed)
+    }
+
+    /// A release goes to the adapter that took its press, so the keymap lets go of what the press did (a
+    /// mapped button, or the fake mouse), and it reaches the game exactly when its press did, even if the
+    /// mode changed while the button was held
+    private func routeButton(_ id: Int, pressed: Bool, left: Bool) -> Bool {
+        if pressed {
+            // A new press replaces any record left for this button (its release was never seen): let go of
+            // what that press still holds, so the record can't swallow or misroute this press's release
+            if let stale = buttonPresses.removeValue(forKey: id), let adapter = stale.adapter {
+                _ = ControlMode.send(adapter, id, pressed: false, left: stale.left)
+            }
+            let consumed = ControlMode.send(mouseAdapter, id, pressed: true, left: left)
+            buttonPresses[id] = ButtonPress(adapter: mouseAdapter, left: left, reachedGame: !consumed)
+            return consumed
+        }
+        // No press seen (it was on the window's buttons, or in another window): nothing to let go of
+        guard let press = buttonPresses.removeValue(forKey: id) else { return false }
+        if let adapter = press.adapter {
+            _ = ControlMode.send(adapter, id, pressed: false, left: press.left)
+        }
+        return !press.reachedGame
+    }
+
+    /// Releases may stop arriving once the game loses focus (a release outside the app isn't seen), so
+    /// mapped presses let go then
+    private func setupFocusLoss() {
+        let centre = NotificationCenter.default
+        centre.addObserver(forName: Notification.Name("NSApplicationDidResignActiveNotification"),
+                           object: nil, queue: .main) { _ in
+            self.cancelButtonPresses()
+        }
+        centre.addObserver(forName: Notification.Name("NSWindowDidResignKeyNotification"),
+                           object: nil, queue: .main) { notification in
+            // Only the game's own window holds the presses: another of its windows losing key focus doesn't
+            // matter, and the game window losing it to one of them does
+            guard AKInterface.isGameWindow(notification.object as? NSObject) else { return }
+            self.cancelButtonPresses()
+        }
+    }
+
+    /// Lets go of what each held button's press did in the keymap. A press that reached the game stays
+    /// recorded, so its release, if it comes, still reaches the game, and one that didn't is still kept from it.
+    private func cancelButtonPresses() {
+        for (id, press) in buttonPresses {
+            if let adapter = press.adapter {
+                _ = ControlMode.send(adapter, id, pressed: false, left: press.left)
+            }
+            buttonPresses[id]?.adapter = nil
+        }
     }
 
     private func initializeResizableWindowSupport() {
@@ -171,6 +243,17 @@ public class ControlMode: Equatable {
         mouseAdapter = EventAdapters.mouse(controlMode: mode)
         controllerAdapter = EventAdapters.controller(controlMode: mode)
         controlMode = mode
+        // These modes don't pass keyboard releases (nor, off and in the editor, controller ones) to the
+        // keymap: forget what's held there, so a later keymap change doesn't press a key again that was let
+        // go meanwhile. Text input keeps controller mapping, so held controller buttons stay held.
+        if mode == .textInput {
+            ActionDispatcher.forgetHeldKeys(keeping: TouchscreenControllerEventAdapter.heldButtonNames)
+        } else if mode == .off || mode == .editor {
+            ActionDispatcher.forgetHeldKeys()
+        }
+        if !(controllerAdapter is TouchscreenControllerEventAdapter) {
+            TouchscreenControllerEventAdapter.releaseSticks()
+        }
         if !first {
 //            Toast.showHint(title: "should hide cursor? \(mouseAdapter.cursorHidden())",
 //                       text: ["current state: " + mode])

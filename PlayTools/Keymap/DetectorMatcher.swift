@@ -12,9 +12,16 @@
 //  drops the background entirely. Colour is compared only where it is stable, ignoring the
 //  pixels that differ most.
 //
+//  Solid UI that doesn't move (menus, dialog boxes, icons on opaque panels) can instead be compared
+//  pixel by pixel: every stable pixel's colour against the live region, ignoring the pixels that
+//  differ between reference captures. That tells apart icons with the same outline but a different
+//  glyph, and fails as it should on see-through HUD, whose pixels change with the world behind it.
+//
 //  Plain Swift on RGB byte grids, so it can be tested without a screen.
 //
 
+// swiftlint:disable file_length
+import CoreGraphics
 import Foundation
 
 /// A pixel on a stable edge, with the edge's direction (unit vector) and strength
@@ -107,6 +114,55 @@ struct DetectorReference {
     var hasEdges: Bool { edges.count >= DetectorReference.minimumEdges }
 }
 
+/// A live picture's colours and edges, worked out once so a detector can be tried at many places in it
+struct DetectorLive {
+    let width: Int
+    let height: Int
+    fileprivate let rgb: [Float]
+    fileprivate let gradX: [Float]
+    fileprivate let gradY: [Float]
+
+    /// `edges`: work out edges too. Comparing pixels doesn't need them.
+    init?(_ data: Data, width: Int, height: Int, edges: Bool = true) {
+        guard width >= 3, height >= 3, data.count == width * height * 3 else { return nil }
+        self.width = width
+        self.height = height
+        rgb = DetectorMatcher.floats(data)
+        guard edges else {
+            gradX = []
+            gradY = []
+            return
+        }
+        let gradient = DetectorMatcher.gradient(rgb, width, height)
+        gradX = gradient.gradX
+        gradY = gradient.gradY
+    }
+}
+
+/// A detector's region placed in a live picture, with its top left corner at `left`, `top`
+private struct PlacedRegion {
+    let picture: DetectorLive
+    let left: Int
+    let top: Int
+    let width: Int
+    let height: Int
+
+    init?(_ picture: DetectorLive, column: Int, row: Int, _ reference: DetectorReference) {
+        guard column >= 0, row >= 0, column + reference.width <= picture.width,
+              row + reference.height <= picture.height else { return nil }
+        self.picture = picture
+        left = column
+        top = row
+        width = reference.width
+        height = reference.height
+    }
+
+    /// Index in the picture of the region's pixel at `column`, `row`
+    func index(_ column: Int, _ row: Int) -> Int {
+        (row + top) * picture.width + column + left
+    }
+}
+
 enum DetectorMatcher {
     struct Score {
         /// Share of the reference outline found now, weighted by edge strength (nil without edges)
@@ -118,6 +174,23 @@ enum DetectorMatcher {
         let matches: Bool
         /// One number to show: 0 is identical, 1 is nothing alike
         let difference: Double
+        /// Comparing pixels: share of stable pixels that look the same, here or one pixel off
+        var pixels: Double?
+        /// Comparing pixels: share that look the same right here, so the place lined up exactly wins a tie
+        var exactPixels: Double?
+        /// Found by searching: how far from where it's expected, in capture pixels
+        var offset: CGVector?
+
+        /// 0 (nothing alike) to 1 (identical), to show how close the detector is to matching
+        var likeness: Double { pixels ?? 1 - difference }
+        /// `likeness` in whole percent, rounded down so it never shows the limit before reaching it
+        var percent: Int { Int((likeness * 100).rounded(.down)) }
+        /// `offset` rounded to whole pixels, nil when the region was judged where it's expected
+        var movedBy: (dx: Int, dy: Int)? {
+            guard let offset = offset else { return nil }
+            let moved = (dx: Int(offset.dx.rounded()), dy: Int(offset.dy.rounded()))
+            return moved.dx == 0 && moved.dy == 0 ? nil : moved
+        }
     }
 
     /// Calibrated on UI drawn over grass, cobblestone, sky, dark rooms and foliage: real matches
@@ -137,27 +210,38 @@ enum DetectorMatcher {
         static let strict = Tolerance(edges: 0.8, side: 0.12, clearOutline: 0.9, colour: 0.07)
         static let normal = Tolerance(edges: 0.7, side: 0.15, clearOutline: 0.77, colour: 0.11)
         static let loose = Tolerance(edges: 0.66, side: 0.17, clearOutline: 0.72, colour: 0.17)
+
+        /// Set to compare pixel by pixel instead of by outlines
+        var pixels: PixelTolerance?
     }
 
     /// Share of stable pixels used for colour: the rest, the most different, are ignored
     private static let colourKeep = 0.7
 
     static func score(_ live: Data, against reference: DetectorReference, tolerance: Tolerance) -> Score? {
-        let count = reference.width * reference.height
-        guard live.count == count * 3 else { return nil }
-        let rgb = floats(live)
+        guard let picture = DetectorLive(live, width: reference.width, height: reference.height,
+                                         edges: tolerance.pixels == nil) else { return nil }
+        return score(picture, column: 0, row: 0, against: reference, tolerance: tolerance)
+    }
+
+    /// Scores the detector's region placed with its top left corner at `column`, `row` of a live picture
+    static func score(_ picture: DetectorLive, column: Int, row: Int,
+                      against reference: DetectorReference, tolerance: Tolerance) -> Score? {
+        guard let placed = PlacedRegion(picture, column: column, row: row, reference) else { return nil }
+        if let pixels = tolerance.pixels {
+            return pixelScore(placed, reference, pixels)
+        }
 
         var edgeScore: Double?
         var outlineScore: Double?
         if reference.hasEdges {
-            let gradient = gradient(rgb, reference.width, reference.height)
             var found: Float = 0
             var sideTotal: Float = 0
             for edge in reference.edges {
-                if edgePresent(edge, in: gradient, reference) {
+                if edgePresent(edge, placed) {
                     found += edge.weight
                 }
-                sideTotal += sideDifference(edge, rgb, reference) * edge.weight
+                sideTotal += sideDifference(edge, placed, reference) * edge.weight
             }
             edgeScore = Double(found / max(reference.edgeWeight, 1))
             outlineScore = Double(sideTotal / max(reference.edgeWeight, 1))
@@ -170,11 +254,7 @@ enum DetectorMatcher {
             var differences: [Float] = []
             differences.reserveCapacity(reference.stablePixels.count)
             for pixel in reference.stablePixels {
-                let base = pixel * 3
-                let red = abs(rgb[base] - reference.colours[base])
-                let green = abs(rgb[base + 1] - reference.colours[base + 1])
-                let blue = abs(rgb[base + 2] - reference.colours[base + 2])
-                differences.append((red + green + blue) / 765)
+                differences.append(colourDifference(pixel, placed, reference))
             }
             differences.sort()
             let kept = max(Int(Double(differences.count) * colourKeep), 1)
@@ -201,20 +281,52 @@ enum DetectorMatcher {
                      difference: difference)
     }
 
+    /// A quick likeness for searching, higher is closer: the share of the outline found, or for
+    /// regions without outlines how close the colours are
+    static func quickLikeness(_ picture: DetectorLive, column: Int, row: Int,
+                              against reference: DetectorReference, pixels: PixelTolerance? = nil) -> Double? {
+        guard let placed = PlacedRegion(picture, column: column, row: row, reference) else { return nil }
+        if let pixels = pixels {
+            return quickPixelLikeness(placed, reference, pixels)
+        }
+        if reference.hasEdges {
+            var found: Float = 0
+            for edge in reference.edges where edgePresent(edge, placed) {
+                found += edge.weight
+            }
+            return Double(found / max(reference.edgeWeight, 1))
+        }
+        guard !reference.stablePixels.isEmpty else { return nil }
+        var total: Float = 0
+        for pixel in reference.stablePixels {
+            total += colourDifference(pixel, placed, reference)
+        }
+        return 1 - Double(total / Float(reference.stablePixels.count))
+    }
+
+    private static func colourDifference(_ pixel: Int, _ placed: PlacedRegion,
+                                         _ reference: DetectorReference) -> Float {
+        let base = pixel * 3
+        let live = placed.index(pixel % reference.width, pixel / reference.width) * 3
+        let red = abs(placed.picture.rgb[live] - reference.colours[base])
+        let green = abs(placed.picture.rgb[live + 1] - reference.colours[base + 1])
+        let blue = abs(placed.picture.rgb[live + 2] - reference.colours[base + 2])
+        return (red + green + blue) / 765
+    }
+
     /// The reference edge is in the live picture: strong enough and lined up the same way, at its
     /// pixel or one pixel either side across it (captures can be scaled a little differently).
     /// Either side may be brighter, since the world behind a see-through outline can be lighter or darker.
-    private static func edgePresent(_ edge: ReferenceEdge,
-                                    in gradient: (gradX: [Float], gradY: [Float]),
-                                    _ reference: DetectorReference) -> Bool {
-        let width = reference.width, height = reference.height
+    private static func edgePresent(_ edge: ReferenceEdge, _ placed: PlacedRegion) -> Bool {
+        let width = placed.width, height = placed.height
         let column = edge.index % width, row = edge.index / width
         let stepX = Int(edge.dirX.rounded()), stepY = Int(edge.dirY.rounded())
         for offset in [0, 1, -1] {
             let col = column + stepX * offset, line = row + stepY * offset
-            guard col >= 0, line >= 0, col < width, line < height else { continue }
-            let index = line * width + col
-            let gradX = gradient.gradX[index], gradY = gradient.gradY[index]
+            // The region's own border has no edges, as when it's sampled on its own
+            guard col >= 1, line >= 1, col < width - 1, line < height - 1 else { continue }
+            let index = placed.index(col, line)
+            let gradX = placed.picture.gradX[index], gradY = placed.picture.gradY[index]
             let magnitude = hypot(gradX, gradY)
             guard magnitude >= DetectorReference.edgeThreshold * 0.6 else { continue }
             if abs(gradX * edge.dirX + gradY * edge.dirY) / magnitude >= 0.8 {
@@ -226,25 +338,25 @@ enum DetectorMatcher {
 
     /// Colour difference just beside an outline, on the side that matches better: one side of a
     /// UI outline is the UI itself, which looks the same whatever the world behind it is doing
-    private static func sideDifference(_ edge: ReferenceEdge,
-                                       _ rgb: [Float], _ reference: DetectorReference) -> Float {
-        let width = reference.width, height = reference.height
+    private static func sideDifference(_ edge: ReferenceEdge, _ placed: PlacedRegion,
+                                       _ reference: DetectorReference) -> Float {
+        let width = placed.width, height = placed.height
         let column = edge.index % width, row = edge.index / width
         let stepX = Int(edge.dirX.rounded()), stepY = Int(edge.dirY.rounded())
         var best: Float = 1
         for offset in [-1, 1] {
             let col = column + stepX * offset, line = row + stepY * offset
             guard col >= 0, line >= 0, col < width, line < height else { continue }
-            let base = (line * width + col) * 3
-            let red = abs(rgb[base] - reference.colours[base])
-            let green = abs(rgb[base + 1] - reference.colours[base + 1])
-            let blue = abs(rgb[base + 2] - reference.colours[base + 2])
-            best = min(best, (red + green + blue) / 765)
+            best = min(best, colourDifference(line * width + col, placed, reference))
         }
         return best
     }
 
     // MARK: - Image helpers
+
+    fileprivate static func liveIndex(_ pixel: Int, _ placed: PlacedRegion, _ reference: DetectorReference) -> Int {
+        placed.index(pixel % reference.width, pixel / reference.width)
+    }
 
     /// Per pixel, the strongest edge of the three colour channels, so an outline shows up even
     /// where it's as bright as what's behind it but a different colour
@@ -307,5 +419,88 @@ enum DetectorMatcher {
             }
         }
         return (gradX, gradY)
+    }
+}
+
+// MARK: - Comparing pixels
+
+extension DetectorMatcher {
+    /// Calibrated offline on a 44×44 region around an opaque icon, captured three times over
+    /// changing game world: on new backgrounds, with compression-like noise and shifted a pixel, at
+    /// least 99.3% of its stable pixels matched (95.3% shifted half a pixel, which only Exact
+    /// refuses); the same icon with its glyph flipped at most 91.7%; world without the icon at most
+    /// 48%. See-through HUD captured once matched only 27–99%, so it's left to outlines.
+    struct PixelTolerance {
+        /// Largest difference per colour channel (0–255) for a pixel to count as the same
+        let channel: Float
+        /// Least share of the stable pixels that must be the same
+        let share: Double
+
+        static let strict = PixelTolerance(channel: 15, share: 0.97)
+        static let normal = PixelTolerance(channel: 26, share: 0.95)
+        static let loose = PixelTolerance(channel: 38, share: 0.93)
+    }
+
+    /// Fewer stable pixels than this and there's nothing to compare
+    static let minimumPixels = 10
+
+    fileprivate static func pixelScore(_ placed: PlacedRegion, _ reference: DetectorReference,
+                                       _ limits: PixelTolerance) -> Score {
+        let stable = reference.stablePixels
+        guard stable.count >= minimumPixels else {
+            return Score(edges: nil, outlineColour: nil, colour: nil, matches: false, difference: 1,
+                         pixels: 0, exactPixels: 0)
+        }
+        var exact = 0
+        var nearby = 0
+        for pixel in stable {
+            if same(pixel, at: liveIndex(pixel, placed, reference), placed, reference, limits) {
+                exact += 1
+            } else if sameNearby(pixel, placed, reference, limits) {
+                nearby += 1
+            }
+        }
+        let total = Double(stable.count)
+        let share = Double(exact + nearby) / total
+        return Score(edges: nil, outlineColour: nil, colour: nil, matches: share >= limits.share,
+                     difference: 1 - share, pixels: share, exactPixels: Double(exact) / total)
+    }
+
+    /// Share of stable pixels the same right here, for the search's coarse pass
+    fileprivate static func quickPixelLikeness(_ placed: PlacedRegion, _ reference: DetectorReference,
+                                               _ limits: PixelTolerance) -> Double? {
+        let stable = reference.stablePixels
+        guard stable.count >= minimumPixels else { return nil }
+        var exact = 0
+        for pixel in stable where same(pixel, at: liveIndex(pixel, placed, reference), placed, reference, limits) {
+            exact += 1
+        }
+        return Double(exact) / Double(stable.count)
+    }
+
+    /// The reference pixel's colour is within the limit on every channel at this live pixel
+    private static func same(_ pixel: Int, at live: Int, _ placed: PlacedRegion,
+                             _ reference: DetectorReference, _ limits: PixelTolerance) -> Bool {
+        let base = pixel * 3, index = live * 3
+        let rgb = placed.picture.rgb, colours = reference.colours
+        return abs(rgb[index] - colours[base]) <= limits.channel
+            && abs(rgb[index + 1] - colours[base + 1]) <= limits.channel
+            && abs(rgb[index + 2] - colours[base + 2]) <= limits.channel
+    }
+
+    /// The reference pixel's colour is at a live pixel next to it, inside the region: captures can be
+    /// a pixel off, or scaled a little differently
+    private static func sameNearby(_ pixel: Int, _ placed: PlacedRegion, _ reference: DetectorReference,
+                                   _ limits: PixelTolerance) -> Bool {
+        let column = pixel % reference.width, row = pixel / reference.width
+        for line in max(row - 1, 0)...min(row + 1, reference.height - 1) {
+            for col in max(column - 1, 0)...min(column + 1, reference.width - 1)
+            where col != column || line != row {
+                if same(pixel, at: placed.index(col, line), placed, reference, limits) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 }

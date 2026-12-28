@@ -22,6 +22,12 @@ public class EditorKeyboardEventAdapter: KeyboardEventAdapter {
     ]
 
     public func handleKey(keycode: UInt16, pressed: Bool, isRepeat: Bool, ctrlModified: Bool) -> Bool {
+        if !pressed, let name = KeyCodeNames.virtualCodes[keycode] {
+            // A key bound to switch keymaps (as is, or with control) may have been pressed before the editor
+            // opened: its release still ends what it started. Nothing reaches the game.
+            KeymapBindings.shared.forgetHeldKey(name)
+            KeymapBindings.shared.forgetHeldKey("⌃" + name)
+        }
         // Let typing reach a text field, such as a keymap name
         if EditorController.shared.isTyping {
             return false

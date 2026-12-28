@@ -25,12 +25,20 @@ public class CameraControlMouseEventAdapter: MouseEventAdapter {
     }
 
     public func handleLeftButton(pressed: Bool) -> Bool {
-        ActionDispatcher.dispatch(key: KeyCodeNames.leftMouseButton, pressed: pressed)
+        handleButton(KeyCodeNames.leftMouseButton, pressed: pressed)
     }
 
     public func handleOtherButton(id: Int, pressed: Bool) -> Bool {
-        ActionDispatcher.dispatch(key: EditorMouseEventAdapter.getMouseButtonName(id),
-                                  pressed: pressed)
+        handleButton(EditorMouseEventAdapter.getMouseButtonName(id), pressed: pressed)
+    }
+
+    // Adapted from Mulg (https://github.com/k-war-meltdown/Mulg), AGPL-3.0
+    /// With the cursor parked at the window centre, an unmapped click would reach the game as a second
+    /// finger on the camera area, so it's swallowed. ControlMode sends each release the way its press
+    /// went, so a press that reached the game before mouse look started is still released there.
+    private func handleButton(_ name: String, pressed: Bool) -> Bool {
+        let mapped = ActionDispatcher.dispatch(key: name, pressed: pressed)
+        return pressed || mapped
     }
 
     public func cursorHidden() -> Bool {

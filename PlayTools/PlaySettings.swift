@@ -106,6 +106,12 @@ let settings = PlaySettings.shared
     @objc lazy var blockSleepSpamming = settingsData.blockSleepSpamming
 
     @objc lazy var ignoreUnityKeyboardInitializationError = settingsData.ignoreUnityKeyboardInitializationError
+
+    @objc lazy var unrealRenderHeight = settingsData.unrealRenderHeight ?? 0
+
+    @objc lazy var reportAvailableMemory = settingsData.reportAvailableMemory ?? false
+
+    @objc lazy var raiseRenderThreadPriority = settingsData.raiseRenderThreadPriority ?? false
 }
 
 struct AppSettingsData: Codable {
@@ -143,4 +149,9 @@ struct AppSettingsData: Codable {
     var resizableAspectRatioHeight = 0
     var blockSleepSpamming = false
     var ignoreUnityKeyboardInitializationError = false
+    // Optional so settings written by an older PlayCover, without this key, still load
+    var unrealRenderHeight: Int?
+    // Optional so settings written by an older PlayCover, without these keys, still load
+    var reportAvailableMemory: Bool?
+    var raiseRenderThreadPriority: Bool?
 }

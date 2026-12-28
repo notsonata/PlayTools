@@ -13,8 +13,8 @@ public class TouchscreenMouseEventAdapter: MouseEventAdapter {
 
     static public func cursorPos() -> CGPoint? {
         // IMPROVE: this is expensive (maybe?)
-        var point = AKInterface.shared!.mousePoint
-        let rect = AKInterface.shared!.windowFrame
+        let (pointer, rect) = AKInterface.pointerInWindow()
+        var point = pointer
         if rect.width < 1 || rect.height < 1 {
             return nil
         }
@@ -50,7 +50,11 @@ public class TouchscreenMouseEventAdapter: MouseEventAdapter {
     }
 
     public func handleScrollWheel(deltaX: CGFloat, deltaY: CGFloat) -> Bool {
-        _ = ActionDispatcher.dispatch(key: KeyCodeNames.scrollWheelDrag, valueX: deltaX, valueY: deltaY)
+        // Where a scroll drag would start: worked out here on the main thread, from one look at the pointer
+        // and the window, and passed on with this event's own deltas
+        let start = TouchscreenMouseEventAdapter.cursorPos()
+        _ = ActionDispatcher.dispatch(key: KeyCodeNames.scrollWheelDrag, valueX: deltaX, valueY: deltaY,
+                                      start: start)
         // I dont know why but this is the logic before the refactor.
         // Might be a mistake but keeping it for now
         return false
@@ -75,12 +79,13 @@ public class TouchscreenMouseEventAdapter: MouseEventAdapter {
     }
 
     public func handleLeftButton(pressed: Bool) -> Bool {
-        // It is necessary to calculate pos before pushing to dispatch queue
-        // Otherwise, we don't know whether to return false or true
-        guard let pos = TouchscreenMouseEventAdapter.cursorPos() else { return false }
         if pressed {
+            // It is necessary to calculate pos before pushing to dispatch queue
+            // Otherwise, we don't know whether to return false or true
+            guard let pos = TouchscreenMouseEventAdapter.cursorPos() else { return false }
             return ActionDispatcher.dispatch(key: KeyCodeNames.fakeMouse, valueX: pos.x, valueY: pos.y)
         } else {
+            // Wherever the cursor is now, the fake mouse lets go
             return ActionDispatcher.dispatch(key: KeyCodeNames.fakeMouse, pressed: pressed)
         }
     }

@@ -16,10 +16,6 @@ struct EditorViewSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Toggle(text("editor.view.freeze", "Freeze the game while editing"), isOn: Binding(
-                get: { state.freezeOnOpen },
-                set: { editor.setFreezeOnOpen($0) }))
-
             Toggle(text("editor.view.inGameLabels", "Show labels while playing"), isOn: Binding(
                 get: { state.inGameLabels },
                 set: { editor.setInGameLabels($0) }))
@@ -51,9 +47,9 @@ struct EditorViewSection: View {
             .buttonStyle(.bordered)
 
             hint(text("editor.snapshot.help",
-                      "Freezing shows the moment the editor opened. The game itself keeps running behind it: "
-                      + "iOS games can't be paused from outside. A snapshot keeps a moment for this keymap, "
-                      + "like a fight, to lay it out later."))
+                      "A snapshot keeps a moment for this keymap, like a fight, to lay it out on. It shows only "
+                      + "after Take Snapshot, or with Show. The game keeps running behind it: iOS games can't "
+                      + "be paused from outside."))
         }
     }
 }
@@ -111,10 +107,10 @@ struct EditorDetectionSection: View {
                 }
             }
 
-            hint(state.showingSnapshot || state.freezeOnOpen
+            hint(state.showingSnapshot
                  ? text("editor.detection.snapshot",
-                        "New detectors, captures and checks use the frozen screen or snapshot, not the live game. "
-                        + "Box the UI tightly, with as little game world as you can.")
+                        "New detectors and Check Now use the snapshot, not the live game; Add Capture always "
+                        + "samples the live game. Box the UI tightly, with as little game world as you can.")
                  : text("editor.detection.tips",
                         "Box the UI tightly, with as little game world as you can. Three captures are taken a "
                         + "moment apart; for more, use Add Capture when the world behind looks different."))
@@ -139,6 +135,36 @@ private struct DetectorRow: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
         }
+    }
+
+    @ViewBuilder
+    private func methodButton(pixels: Bool, _ title: String) -> some View {
+        if detector.comparesPixels == pixels {
+            SwiftUI.Button(title) { editor.setDetectorComparesPixels(id: detector.id, pixels) }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+        } else {
+            SwiftUI.Button(title) { editor.setDetectorComparesPixels(id: detector.id, pixels) }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+        }
+    }
+
+    /// How alike the region looked in the latest check, and whether that's enough
+    private func scoreText(_ score: DetectorMatcher.Score) -> String {
+        var line = String(format: score.matches
+                          ? text("editor.detector.onScreen", "On screen now: %ld%% alike")
+                          : text("editor.detector.offScreen", "Not on screen now: %ld%% alike"),
+                          score.percent)
+        if !score.matches, detector.comparesPixels {
+            let needed = Int(((detector.tolerance.pixels?.share ?? 0) * 100).rounded())
+            line += String(format: text("editor.detector.needs", " (needs %ld%%)"), needed)
+        }
+        if let moved = score.movedBy {
+            line += String(format: text("editor.detector.moved", ", found %ld, %ld px from its place"),
+                           moved.dx, moved.dy)
+        }
+        return line
     }
 
     var body: some View {
@@ -188,6 +214,18 @@ private struct DetectorRow: View {
                 matchButton(.loose, text("editor.trigger.loose", "Loose"))
             }
 
+            HStack(spacing: 4) {
+                Text(text("editor.detector.method", "Compare by"))
+                Spacer()
+                methodButton(pixels: false, text("editor.detector.method.shapes", "Shapes"))
+                methodButton(pixels: true, text("editor.detector.method.pixels", "Pixels"))
+            }
+            hint(detector.comparesPixels
+                 ? text("editor.detector.method.pixels.help",
+                        "Pixels: best for solid menus and dialogs that don't move.")
+                 : text("editor.detector.method.shapes.help",
+                        "Shapes: best for see-through HUD over the game."))
+
             if detector.hasEmptyCaptures {
                 Label(text("editor.detector.empty",
                            "Its captures are empty, from an earlier build. Delete it and add it again."),
@@ -203,11 +241,7 @@ private struct DetectorRow: View {
             }
 
             if let score = score {
-                Label(String(format: score.matches
-                             ? text("editor.detector.onScreen", "On screen now (%ld%% different)")
-                             : text("editor.detector.offScreen", "Not on screen now (%ld%% different)"),
-                             Int((score.difference * 100).rounded())),
-                      systemImage: score.matches ? "checkmark.circle.fill" : "xmark.circle")
+                Label(scoreText(score), systemImage: score.matches ? "checkmark.circle.fill" : "xmark.circle")
                     .font(.caption)
                     .foregroundColor(score.matches ? .green : .secondary)
             }

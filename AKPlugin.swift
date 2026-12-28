@@ -18,6 +18,7 @@ private struct AKAppSettingsData: Codable {
     var resizableAspectRatioHeight: Int?
 }
 
+// swiftlint:disable file_length
 // swiftlint:disable:next type_body_length
 class AKPlugin: NSObject, Plugin {
     required override init() {
@@ -71,6 +72,14 @@ class AKPlugin: NSObject, Plugin {
                     win.contentAspectRatio = aspectRatio
                 }
         }
+        observeCaptureWatchdogLifecycle()
+        // A closed game window can stay alive: forget it, so the window hosting the game now is found again
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil,
+                                               queue: .main) { notif in
+            if let window = notif.object as? NSWindow, window === self.trackedGameWindow {
+                self.trackedGameWindow = nil
+            }
+        }
     }
 
     var screenCount: Int {
@@ -78,11 +87,82 @@ class AKPlugin: NSObject, Plugin {
     }
 
     var mousePoint: CGPoint {
-        NSApplication.shared.windows.first?.mouseLocationOutsideOfEventStream ?? CGPoint()
+        gameGeometry().mouse
     }
 
     var windowFrame: CGRect {
-        NSApplication.shared.windows.first?.frame ?? CGRect()
+        gameGeometry().frame
+    }
+
+    var pointerInWindow: CGRect {
+        let geometry = gameGeometry()
+        return CGRect(origin: geometry.mouse, size: geometry.frame.size)
+    }
+
+    /// The game window's pointer location and frame as last seen on the main thread. The touch queue (a scroll
+    /// drag) reads these too, and AppKit windows belong to the main thread, so it gets this copy.
+    private let geometryLock = NSLock()
+    private var geometrySnapshot = (mouse: CGPoint(), frame: CGRect())
+
+    private func gameGeometry() -> (mouse: CGPoint, frame: CGRect) {
+        if Thread.isMainThread {
+            snapshotGeometry()
+        }
+        geometryLock.lock()
+        defer { geometryLock.unlock() }
+        return geometrySnapshot
+    }
+
+    /// Main thread only: before input is passed on, so what the touch queue reads for it is current
+    private func snapshotGeometry() {
+        let window = gameWindow
+        let geometry = (mouse: window?.mouseLocationOutsideOfEventStream ?? CGPoint(), frame: window?.frame ?? CGRect())
+        geometryLock.lock()
+        geometrySnapshot = geometry
+        geometryLock.unlock()
+    }
+
+    /// The game's own window, the one hosting its UIKit scene: remembered, so another window of the game
+    /// taking key focus or coming first in the window list doesn't move the capture, the warp or press
+    /// tracking to it. Forgotten when it closes. Main thread only, where the window list belongs.
+    private weak var trackedGameWindow: NSWindow?
+    private var gameWindow: NSWindow? {
+        guard Thread.isMainThread else { return trackedGameWindow }
+        if let window = trackedGameWindow {
+            return window
+        }
+        if let host = Self.gameSceneHost() {
+            trackedGameWindow = host
+            return host
+        }
+        // No scene window yet (at launch) or none recognised: the first window, as before, not remembered
+        return NSApplication.shared.windows.first
+    }
+
+    /// The window hosting the game's UIKit scene: the main window if it hosts one, or else the largest that
+    /// does. Panels, sheets, child windows and closed windows never do.
+    private static func gameSceneHost() -> NSWindow? {
+        let hosts = NSApplication.shared.windows.filter { window in
+            guard !(window is NSPanel), window.parent == nil, window.sheetParent == nil,
+                  window.isVisible || window.isMiniaturized,
+                  let content = window.contentView else { return false }
+            let views = [content] + content.subviews
+            return isSceneClass(window) || views.contains(where: isSceneClass)
+        }
+        if let main = NSApplication.shared.mainWindow, hosts.contains(main) {
+            return main
+        }
+        return hosts.max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
+    }
+
+    /// UIKit's own window and scene views on the Mac (UINSWindow, UINSSceneView and the like)
+    private static func isSceneClass(_ object: NSObject) -> Bool {
+        NSStringFromClass(type(of: object)).hasPrefix("UINS")
+    }
+
+    func isGameWindow(_ window: NSObject?) -> Bool {
+        guard let window = window else { return false }
+        return window === gameWindow
     }
 
     var isMainScreenEqualToFirst: Bool {
@@ -98,12 +178,29 @@ class AKPlugin: NSObject, Plugin {
     }
 
     var cmdPressed: Bool = false
+    /// Only read and changed on the main thread, like the capture watchdog that depends on it
     var cursorHideLevel = 0
     func hideCursor() {
-        NSCursor.hide()
-        cursorHideLevel += 1
-        CGAssociateMouseAndMouseCursorPosition(0)
-        warpCursor()
+        onMainThread {
+            NSCursor.hide()
+            self.cursorHideLevel += 1
+            // A hide queued from the touch queue can run after focus went elsewhere: then the mouse is
+            // left alone, and the watchdog captures it when the game is active again
+            guard self.gameHasFocus else { return }
+            self.captureCursor()
+            self.startCaptureWatchdog()
+        }
+    }
+
+    /// Draggable buttons hide and show the cursor from the touch queue. AppKit and the capture state belong
+    /// to the main thread, so those calls are queued there, in the order they were made; calls already on
+    /// the main thread run at once, so nothing waits on the main thread and nothing can deadlock.
+    private func onMainThread(_ work: @escaping () -> Void) {
+        if Thread.isMainThread {
+            work()
+        } else {
+            DispatchQueue.main.async(execute: work)
+        }
     }
 
     func hideCursorMove() {
@@ -115,14 +212,132 @@ class AKPlugin: NSObject, Plugin {
         let frame = windowFrame
         // Convert from NS coordinates to CG coordinates
         CGWarpMouseCursorPosition(CGPoint(x: frame.midX, y: firstScreen.frame.height - frame.midY))
+        // A warp freezes local mouse input for a quarter of a second. The warp takes no event source, so
+        // setting a source's suppression interval doesn't reach it; re-associating the mouse with the
+        // cursor right after the warp is what ends the freeze. A hidden cursor is then captured again.
+        CGAssociateMouseAndMouseCursorPosition(1)
+        if cursorHideLevel > 0 {
+            CGAssociateMouseAndMouseCursorPosition(0)
+        }
     }
 
     func unhideCursor() {
-        NSCursor.unhide()
-        cursorHideLevel -= 1
-        if cursorHideLevel <= 0 {
+        onMainThread {
+            NSCursor.unhide()
+            self.cursorHideLevel -= 1
+            if self.cursorHideLevel <= 0 {
+                self.stopCaptureWatchdog()
+                CGAssociateMouseAndMouseCursorPosition(1)
+            }
+        }
+    }
+
+    // MARK: - Keeping the hidden cursor captured
+    // Adapted from Mulg (https://github.com/k-war-meltdown/Mulg), AGPL-3.0
+
+    /// macOS, or a game changing its own pointer lock on a click, can reconnect the hidden cursor to the
+    /// mouse without telling us. The cursor then wanders off the window and mouse look stops until the
+    /// pointer is shown and hidden again. While the cursor is hidden, this checks every frame that it's
+    /// still parked at the window centre and captures it again if not.
+    private var captureWatchdog: Timer?
+    private var captureWatchdogTicks = 0
+    private var nextCaptureRepair: UInt64 = 0
+
+    private func captureCursor() {
+        CGAssociateMouseAndMouseCursorPosition(0)
+        warpCursor()
+        nextCaptureRepair = DispatchTime.now().uptimeNanoseconds + 100_000_000
+    }
+
+    private func startCaptureWatchdog() {
+        guard cursorHideLevel > 0, captureWatchdog == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            self?.holdCursorCapture()
+        }
+        timer.tolerance = 0.004
+        // Common modes: also while a menu or the window's controls track the mouse
+        RunLoop.main.add(timer, forMode: .common)
+        captureWatchdog = timer
+    }
+
+    private func stopCaptureWatchdog() {
+        captureWatchdog?.invalidate()
+        captureWatchdog = nil
+    }
+
+    /// Whether the game is the active app and its window is key, so capturing the mouse is wanted
+    private var gameHasFocus: Bool {
+        NSApplication.shared.isActive && (gameWindow?.isKeyWindow ?? false)
+    }
+
+    private func holdCursorCapture() {
+        guard cursorHideLevel > 0, gameHasFocus, let window = gameWindow else {
+            // Paused until the game is active again (see observeCaptureWatchdogLifecycle)
+            stopCaptureWatchdog()
+            return
+        }
+        if window.inLiveResize {
+            return
+        }
+        captureWatchdogTicks &+= 1
+        let cursor = NSEvent.mouseLocation
+        let frame = window.frame
+        let offX = abs(cursor.x - frame.midX)
+        let offY = abs(cursor.y - frame.midY)
+        if offX <= 2 && offY <= 2 {
+            // Still parked: re-assert the capture a few times a second anyway
+            if captureWatchdogTicks % 10 == 0 {
+                CGAssociateMouseAndMouseCursorPosition(0)
+            }
+            return
+        }
+        // Moved: capture and centre it again, at most ten times a second if macOS refuses
+        guard DispatchTime.now().uptimeNanoseconds >= nextCaptureRepair else { return }
+        captureCursor()
+    }
+
+    /// A click is when a game tends to change its own pointer lock: re-assert the capture right after
+    /// the click is handled instead of waiting for the next check.
+    private func reassertCaptureSoon() {
+        guard cursorHideLevel > 0 else { return }
+        DispatchQueue.main.async {
+            // The click may have shown the cursor or moved focus away by now: then leave the mouse alone
+            guard self.cursorHideLevel > 0, self.gameHasFocus else { return }
+            CGAssociateMouseAndMouseCursorPosition(0)
+            self.holdCursorCapture()
+        }
+    }
+
+    private func observeCaptureWatchdogLifecycle() {
+        let centre = NotificationCenter.default
+        centre.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil,
+                           queue: .main) { _ in
+            self.startCaptureWatchdog()
+        }
+        centre.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { notif in
+            // Another window of the game becoming key doesn't get the capture
+            guard self.isGameWindow(notif.object as? NSObject) else { return }
+            self.startCaptureWatchdog()
+        }
+        // Focus went elsewhere: give the mouse back to the cursor, so the other app can use it
+        centre.addObserver(forName: NSApplication.didResignActiveNotification, object: nil,
+                           queue: .main) { _ in
+            self.releaseCapture()
+        }
+        centre.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { notif in
+            guard self.isGameWindow(notif.object as? NSObject) else { return }
+            self.releaseCapture()
+        }
+        centre.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
+                           queue: .main) { _ in
+            self.stopCaptureWatchdog()
             CGAssociateMouseAndMouseCursorPosition(1)
         }
+    }
+
+    private func releaseCapture() {
+        stopCaptureWatchdog()
+        CGAssociateMouseAndMouseCursorPosition(1)
     }
 
     func terminateApplication() {
@@ -147,7 +362,11 @@ class AKPlugin: NSObject, Plugin {
     }
 
     func requestScreenCaptureAccess() {
-        screenCapture.requestAccess()
+        screenCapture.requestAccess { _ in }
+    }
+
+    func requestScreenCaptureAccessWithCompletion(_ completion: @escaping (Bool) -> Void) {
+        screenCapture.requestAccess(completion: completion)
     }
 
     // swiftlint:disable:next function_body_length cyclomatic_complexity
@@ -240,6 +459,7 @@ class AKPlugin: NSObject, Plugin {
     func setupMouseMoved(_ mouseMoved: @escaping (CGFloat, CGFloat) -> Bool) {
         let mask: NSEvent.EventTypeMask = [.leftMouseDragged, .otherMouseDragged, .rightMouseDragged]
         NSEvent.addLocalMonitorForEvents(matching: mask, handler: { event in
+            self.snapshotGeometry()
             let consumed = mouseMoved(event.deltaX, event.deltaY)
             if consumed {
                 return nil
@@ -248,6 +468,7 @@ class AKPlugin: NSObject, Plugin {
         })
         // transpass mouse moved event when no button pressed, for traffic light button to light up
         NSEvent.addLocalMonitorForEvents(matching: .mouseMoved, handler: { event in
+            self.snapshotGeometry()
             _ = mouseMoved(event.deltaX, event.deltaY)
             return event
         })
@@ -276,7 +497,15 @@ class AKPlugin: NSObject, Plugin {
             return false
         }
 
+        // Buttons whose latest press went through press tracking. A press that bypasses it (window buttons,
+        // title bar, another window) makes its release bypass it too, so the release can't reach a record
+        // left by an earlier press whose release was never seen. Main thread only, like these monitors.
+        var trackedPresses = Set<Int>()
+
         NSEvent.addLocalMonitorForEvents(matching: downType, handler: { event in
+            // A tracked press whose release was never seen lets go of what it still holds in the keymap now,
+            // even if this press bypasses tracking and goes to AppKit as it is
+            if trackedPresses.remove(event.buttonNumber) != nil { _ = consumed(event.buttonNumber, false) }
             // Always allow clicks on the window traffic-light buttons to pass through
             if isInTrafficLightArea(event) {
                 return event
@@ -294,23 +523,26 @@ class AKPlugin: NSObject, Plugin {
             }
 
             // For traffic light buttons when fullscreen
-            if event.window != NSApplication.shared.windows.first! {
+            if !self.isGameWindow(event.window) {
                 return event
             }
+            self.reassertCaptureSoon()
+            trackedPresses.insert(event.buttonNumber)
             if consumed(event.buttonNumber, true) {
                 return nil
             }
             return event
         })
         NSEvent.addLocalMonitorForEvents(matching: upType, handler: { event in
+            // Every release of a tracked press goes through press tracking, so a mapped press lets go even
+            // when released over the traffic-light buttons
+            let swallow = trackedPresses.remove(event.buttonNumber) != nil && consumed(event.buttonNumber, false)
             // Always allow releases on the traffic-light buttons to pass through
             if isInTrafficLightArea(event) {
                 return event
             }
-            if consumed(event.buttonNumber, false) {
-                return nil
-            }
-            return event
+            self.reassertCaptureSoon()
+            return swallow ? nil : event
         })
     }
 
@@ -321,6 +553,8 @@ class AKPlugin: NSObject, Plugin {
                 deltaX *= 16
                 deltaY *= 16
             }
+            // A scroll drag reads the pointer from the touch queue
+            self.snapshotGeometry()
             let consumed = onMoved(deltaX, deltaY)
             if consumed {
                 return nil

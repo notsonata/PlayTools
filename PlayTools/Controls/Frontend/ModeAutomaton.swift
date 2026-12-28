@@ -46,6 +46,7 @@ public class ModeAutomaton {
         if mode == .editor && !EditorController.shared.editorMode {
             mode.set(.cameraRotate)
             ActionDispatcher.build()
+            KeymapBindings.shared.applyDeferredSwitch()
             Toucher.writeLog(logMessage: "editor closed")
         } else if EditorController.shared.editorMode {
             mode.set(.editor)

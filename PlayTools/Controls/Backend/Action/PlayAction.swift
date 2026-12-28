@@ -4,12 +4,19 @@
 //
 
 // swiftlint:disable file_length
+import Atomics
 import Foundation
 
 protocol Action {
     func invalidate()
 }
 // Actions hold touch point IDs, perform fake touch
+
+/// An action whose queued presses mustn't start anything once a keymap rebuild drops it
+protocol RetirableAction: Action {
+    /// Call before `invalidate`, on the thread that rebuilds
+    func retire()
+}
 
 class ButtonAction: Action {
     func invalidate() {
@@ -53,8 +60,15 @@ class ButtonAction: Action {
     }
 }
 
-class DraggableButtonAction: ButtonAction {
+class DraggableButtonAction: ButtonAction, RetirableAction {
     var releasePoint: CGPoint
+    /// Whether this drag hid the cursor and still owes the unhide: only that hide is undone, so a mode
+    /// change during the drag (which shows or hides the cursor itself) can't unbalance it. Touch queue only.
+    private var holdsCursorHide = false
+    /// The mouse-move handler this drag registered and hasn't removed yet. Touch queue only.
+    private var moveHandler: DragHandlerToken?
+    /// Set when a keymap rebuild drops this drag: a press queued before then that runs later starts nothing
+    private let retired = ManagedAtomic<Bool>(false)
 
     override init(keyCode: Int, keyName: String, point: CGPoint) {
         self.releasePoint = point
@@ -63,30 +77,50 @@ class DraggableButtonAction: ButtonAction {
 
     override func update(pressed: Bool) {
         if pressed {
+            guard !retired.load(ordering: .acquiring) else { return }
             Toucher.touchcam(point: point, phase: UITouch.Phase.began, tid: &id,
                              actionName: "DraggableButton", keyName: keyName)
             self.releasePoint = point
-            ActionDispatcher.register(key: KeyCodeNames.mouseMove,
-                                      handler: self.onMouseMoved,
-                                      priority: .DRAGGABLE)
-            if !mode.cursorHidden() {
+            if moveHandler == nil {
+                moveHandler = ActionDispatcher.registerDrag(key: KeyCodeNames.mouseMove,
+                                                            handler: self.onMouseMoved)
+            }
+            if !mode.cursorHidden() && !holdsCursorHide {
+                holdsCursorHide = true
                 AKInterface.shared!.hideCursor()
             }
         } else {
             Toucher.touchcam(point: releasePoint, phase: UITouch.Phase.ended, tid: &id,
                              actionName: "DraggableButton", keyName: keyName)
             if id == nil {
-                ActionDispatcher.unregister(key: KeyCodeNames.mouseMove)
-                if !mode.cursorHidden() {
-                    AKInterface.shared!.unhideCursor()
-                }
+                endDrag()
             }
         }
     }
 
+    /// Removes the mouse-move handler this drag registered, if it still holds it, and undoes its hide
+    private func endDrag() {
+        if let token = moveHandler {
+            moveHandler = nil
+            ActionDispatcher.unregisterDrag(token)
+        }
+        guard holdsCursorHide else { return }
+        holdsCursorHide = false
+        AKInterface.shared!.unhideCursor()
+    }
+
+    func retire() {
+        retired.store(true, ordering: .releasing)
+    }
+
     override func invalidate() {
-        ActionDispatcher.unregister(key: KeyCodeNames.mouseMove)
-        super.invalidate()
+        // After any press or release already queued, and together: the touch it started ends, then its
+        // handler is removed and the hide it took is undone, each exactly once
+        PlayInput.touchQueue.async(qos: .userInteractive) {
+            Toucher.touchcam(point: self.releasePoint, phase: UITouch.Phase.ended, tid: &self.id,
+                             actionName: "DraggableButton", keyName: self.keyName)
+            self.endDrag()
+        }
     }
 
     func onMouseMoved(deltaX: CGFloat, deltaY: CGFloat) {
@@ -351,7 +385,7 @@ class CameraAction: Action {
     }
 
     static func dragUpdated(_ deltaX: CGFloat, _ deltaY: CGFloat) {
-        swipeDrag.move(from: TouchscreenMouseEventAdapter.cursorPos, deltaX: deltaX * 4, deltaY: -deltaY * 4)
+        swipeDrag.move(from: { ActionDispatcher.scrollStart }, deltaX: deltaX * 4, deltaY: -deltaY * 4)
     }
 
     func invalidate() {
@@ -503,24 +537,29 @@ class SwipeAction: Action {
     }
 }
 
-class FakeMouseAction: Action {
+class FakeMouseAction: RetirableAction {
     var id: Int?
     var pos: CGPoint = CGPoint()
+    /// The movement handler a press registered and hasn't removed yet. Touch queue only.
+    private var moveHandler: DragHandlerToken?
+    /// Set when a keymap rebuild drops this action: a press queued before then that runs later starts nothing
+    private let retired = ManagedAtomic<Bool>(false)
     public init() {
         ActionDispatcher.register(key: KeyCodeNames.fakeMouse, handler: buttonPressHandler)
         ActionDispatcher.register(key: KeyCodeNames.fakeMouse, handler: buttonLiftHandler)
     }
 
     func buttonPressHandler(xValue: CGFloat, yValue: CGFloat) {
+        guard !retired.load(ordering: .acquiring) else { return }
         pos = CGPoint(x: xValue, y: yValue)
 //        DispatchQueue.main.async {
 //            Toast.showHint(title: "Fake mouse pressed", text: ["\(self.pos)"])
 //        }
         Toucher.touchcam(point: pos, phase: UITouch.Phase.began, tid: &id,
                          actionName: "FakeMouse", keyName: "FakeMouse")
-        ActionDispatcher.register(key: KeyCodeNames.fakeMouse,
-                                  handler: movementHandler,
-                                  priority: .DRAGGABLE)
+        if moveHandler == nil {
+            moveHandler = ActionDispatcher.registerDrag(key: KeyCodeNames.fakeMouse, handler: movementHandler)
+        }
     }
 
     func buttonLiftHandler(pressed: Bool) {
@@ -534,7 +573,7 @@ class FakeMouseAction: Action {
         Toucher.touchcam(point: pos, phase: UITouch.Phase.ended, tid: &id,
                          actionName: "FakeMouse", keyName: "FakeMouse")
         if id == nil {
-            ActionDispatcher.unregister(key: KeyCodeNames.fakeMouse)
+            removeMoveHandler()
         }
     }
 
@@ -545,11 +584,25 @@ class FakeMouseAction: Action {
                          actionName: "FakeMouse", keyName: "FakeMouse")
     }
 
+    /// Removes the movement handler this action registered, if it still holds it
+    private func removeMoveHandler() {
+        guard let token = moveHandler else { return }
+        moveHandler = nil
+        ActionDispatcher.unregisterDrag(token)
+    }
+
+    func retire() {
+        retired.store(true, ordering: .releasing)
+    }
+
     func invalidate() {
-        ActionDispatcher.unregister(key: KeyCodeNames.fakeMouse)
-        Toucher.touchcam(point: pos ?? CGPoint(x: 10, y: 10),
-                         phase: UITouch.Phase.ended, tid: &self.id,
-                         actionName: "FakeMouse", keyName: "FakeMouse")
+        // After any press or release already queued, and together: the touch it started ends, then its
+        // handler is removed, so it can't keep this action alive
+        PlayInput.touchQueue.async(qos: .userInteractive) {
+            Toucher.touchcam(point: self.pos, phase: UITouch.Phase.ended, tid: &self.id,
+                             actionName: "FakeMouse", keyName: "FakeMouse")
+            self.removeMoveHandler()
+        }
     }
 
 }
