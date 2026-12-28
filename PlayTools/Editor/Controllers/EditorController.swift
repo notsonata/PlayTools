@@ -27,13 +27,20 @@ class EditorController {
     var isTyping = false
 
     private var undoStack: [KeymappingData] = []
+    /// Window shape the shown keymap was laid out for: the editor shows it fitted to the window, and
+    /// saving takes it back to this shape (see LayoutFit)
+    private var shownLayoutAspect: Double?
     private var discardOnClose = false
     private var panelHost: UIViewController?
     var panelContainer: EditorPanelContainer?
-    /// Frozen game screen behind the editor
+    /// This keymap's snapshot, behind the editor
     var snapshotView: UIImageView?
-    /// The game as it was when the editor opened, shown while "Freeze the game while editing" is on
-    var frozenFrame: UIImage?
+    /// The snapshot was asked for in this editor session (Take Snapshot or Show). Off whenever the
+    /// editor opens, so it opens on the live game.
+    var showSavedSnapshot = false
+    /// Goes up each time the editor closes, so a capture that finishes later can tell it's from an
+    /// earlier session
+    var editorSession = 0
     /// Outlines of the current keymap's screen triggers
     var triggerOverlay: UIView?
     /// Shown while dragging out a new screen trigger
@@ -212,7 +219,6 @@ class EditorController {
         }
         state.pointer = KeymapBindings.shared.pointer
         state.defaultPointerHoldKey = PlaySettings.shared.cursorPeekKey as String
-        state.freezeOnOpen = EditorController.freezeOnOpen
         state.hasSnapshot = FileManager.default.fileExists(atPath: EditorController.snapshotURL(for: name).path)
     }
 
@@ -528,6 +534,7 @@ class EditorController {
 
     func showButtons(_ data: KeymappingData = keymap.currentKeymap) {
         InGameLabels.shared.hide()
+        shownLayoutAspect = data.layoutAspect
         for button in data.draggableButtonModels {
             let ctrl = DraggableButtonModel(data: button)
             addControlToView(control: ctrl)
@@ -553,6 +560,7 @@ class EditorController {
     /// The layout as it is on screen now
     func currentData() -> KeymappingData {
         var keymapData = KeymappingData(bundleIdentifier: keymap.bundleIdentifier)
+        keymapData.layoutAspect = shownLayoutAspect
         controls.forEach {
             switch $0 {
             case let model as JoystickModel:
@@ -595,6 +603,7 @@ extension EditorController {
         guard name != keymap.currentKeymapName else { return }
         keymap.currentKeymap = currentData()
         guard keymap.select(name: name) else { return }
+        KeymapBindings.shared.cancelDeferredSwitch()
         reloadKeymap()
     }
 
@@ -609,6 +618,7 @@ extension EditorController {
                 return
             }
             keymap.select(name: name)
+            KeymapBindings.shared.cancelDeferredSwitch()
             self.reloadKeymap()
         }
     }

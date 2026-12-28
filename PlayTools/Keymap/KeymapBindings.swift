@@ -7,6 +7,8 @@
 //  Stored next to the keymaps in a file PlayCover doesn't touch.
 //
 
+// swiftlint:disable file_length
+
 import Foundation
 
 struct KeymapBindingsData: Codable {
@@ -52,6 +54,13 @@ final class KeymapBindings {
     private var swallowRelease: Set<String> = []
     /// The hold key currently held, and the keymap to go back to on release
     private var activeHold: (key: String, previous: String)?
+    /// The keymap the active hold switched to, so going back can be tied to it
+    private var holdLayer: String?
+    /// A keymap was picked by hand in the editor during the hold: its release is used up but doesn't go back
+    private var holdReturnVoid = false
+    /// A switch asked for while the editor was open, made when it closes: the keymap it switches away from
+    /// (for a hold's return, the hold layer), and the one to switch to. Main thread only.
+    private var deferredSwitch: (from: String, to: String)?
 
     private init() {
         data = KeymapBindings.load()
@@ -184,6 +193,7 @@ final class KeymapBindings {
 
     /// Keeps a keymap's keys when it's renamed
     func renameKeymap(from oldName: String, to newName: String) {
+        renamePending(from: oldName, to: newName)
         data.switchKeys[newName] = data.switchKeys.removeValue(forKey: oldName)
         data.holdKeys[newName] = data.holdKeys.removeValue(forKey: oldName)
         data.detectors = data.detectors?.map { detector in
@@ -197,6 +207,9 @@ final class KeymapBindings {
     }
 
     func removeKeymap(_ name: String) {
+        if let pending = deferredSwitch, pending.from == name || pending.to == name {
+            deferredSwitch = nil
+        }
         data.switchKeys[name] = nil
         data.holdKeys[name] = nil
         // Detectors stay: they may still show the pointer or enable elements
@@ -249,17 +262,27 @@ final class KeymapBindings {
 
         if pressed, activeHold == nil, let target = keymapName(for: key, in: data.holdKeys) {
             activeHold = (key, keymap.currentKeymapName)
+            holdLayer = target
+            holdReturnVoid = false
             switchKeymap(to: target, announce: false)
             return true
         }
 
         if !pressed, let hold = activeHold, hold.key == key {
-            activeHold = nil
-            switchKeymap(to: hold.previous, announce: false)
+            endHold(hold)
             return true
         }
 
         return false
+    }
+
+    /// A key whose release won't come here (its controller disconnected, or it was let go in the editor,
+    /// which passes nothing on): end the hold it started and stop waiting for its release
+    func forgetHeldKey(_ key: String) {
+        swallowRelease.remove(key)
+        if let hold = activeHold, hold.key == key {
+            endHold(hold)
+        }
     }
 
     private func finishCapture(_ target: CaptureTarget, key: String) {
@@ -288,8 +311,16 @@ final class KeymapBindings {
         bindings.first { $0.value == key && keymap.hasKeymap(named: $0.key) }?.key
     }
 
-    func switchKeymap(to name: String, announce: Bool) {
+    /// `leaving` is the keymap the switch goes away from (a hold's layer); by default the one shown when
+    /// the switch runs
+    func switchKeymap(to name: String, announce: Bool, leaving: String? = nil) {
         DispatchQueue.main.async {
+            // The editor shows and saves the current keymap: switching under it would save the layout it
+            // shows into another keymap. Wait for it to close.
+            if EditorController.shared.editorMode {
+                self.deferredSwitch = (leaving ?? keymap.currentKeymapName, name)
+                return
+            }
             guard name != keymap.currentKeymapName, keymap.select(name: name) else { return }
             ActionDispatcher.rebuildKeepingHeldKeys()
             if announce {
@@ -315,9 +346,77 @@ final class KeymapBindings {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .xml
         do {
-            try encoder.encode(data).write(to: KeymapBindings.fileURL, options: .atomic)
+            try encoder.encode(data).writeReplacing(KeymapBindings.fileURL)
         } catch {
-            print("[PlayTools] Failed to save keymap bindings: \(error)")
+            NSLog("[PlayTools] Failed to save keymap bindings: \(error)")
+            DispatchQueue.main.async {
+                Toast.showOver(msg: "Couldn't save detectors and key bindings: \(error.localizedDescription)")
+            }
+        }
+    }
+}
+
+extension Data {
+    /// Replaces the file at `url` with this data, through a hidden temporary file next to it and a rename,
+    /// so a reader never sees half a file. Not `.atomic`: that stages the file in a system temporary folder,
+    /// which a game's sandbox may not be allowed to write to (its own folders can be on another drive), and
+    /// then the save fails.
+    func writeReplacing(_ url: URL) throws {
+        let staging = url.deletingLastPathComponent()
+            .appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
+        try write(to: staging, options: .withoutOverwriting)
+        guard rename(staging.path, url.path) == 0 else {
+            let code = errno
+            try? FileManager.default.removeItem(at: staging)
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+        }
+    }
+}
+
+// MARK: - Hold layers and deferred switches
+
+extension KeymapBindings {
+    /// Goes back from the hold layer. Held back while the editor is open, the return stays tied to the
+    /// layer: it's dropped if another keymap is shown when the editor closes.
+    private func endHold(_ hold: (key: String, previous: String)) {
+        let layer = holdLayer, voided = holdReturnVoid
+        activeHold = nil
+        holdLayer = nil
+        holdReturnVoid = false
+        guard !voided else { return }
+        switchKeymap(to: hold.previous, announce: false, leaving: layer)
+    }
+
+    /// A keymap was renamed in the editor: a pending hold or deferred switch follows it
+    private func renamePending(from oldName: String, to newName: String) {
+        if holdLayer == oldName {
+            holdLayer = newName
+        }
+        if activeHold?.previous == oldName {
+            activeHold?.previous = newName
+        }
+        if deferredSwitch?.from == oldName {
+            deferredSwitch?.from = newName
+        }
+        if deferredSwitch?.to == oldName {
+            deferredSwitch?.to = newName
+        }
+    }
+
+    /// A keymap was picked by hand in the editor: that choice wins over a switch held back, and over the
+    /// return of a hold still held, whose release then only ends the hold. Main thread only.
+    func cancelDeferredSwitch() {
+        deferredSwitch = nil
+        holdReturnVoid = holdReturnVoid || activeHold != nil
+    }
+
+    /// The editor closed: make the switch it held back (such as going back from a hold layer whose
+    /// controller disconnected), unless another keymap than the one it leaves is shown now. Main thread only.
+    func applyDeferredSwitch() {
+        guard let pending = deferredSwitch else { return }
+        deferredSwitch = nil
+        if pending.from == keymap.currentKeymapName {
+            switchKeymap(to: pending.to, announce: false)
         }
     }
 }

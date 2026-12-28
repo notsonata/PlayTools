@@ -108,6 +108,8 @@ extension UIApplication {
     @objc
     func nextKeymap(_ sender: AnyObject) {
         let isCmdK = mode == .editor
+        // Closing and reopening the editor around the switch mustn't turn off a snapshot shown on purpose
+        let keepSnapshot = isCmdK && editor.showSavedSnapshot
 
         if isCmdK {
             ModeAutomaton.onCmdK()
@@ -119,12 +121,17 @@ extension UIApplication {
 
         if isCmdK {
             ModeAutomaton.onCmdK()
+            if keepSnapshot {
+                editor.setSnapshotVisible(true)
+            }
         }
     }
 
     @objc
     func previousKeymap(_ sender: AnyObject) {
         let isCmdK = mode == .editor
+        // Closing and reopening the editor around the switch mustn't turn off a snapshot shown on purpose
+        let keepSnapshot = isCmdK && editor.showSavedSnapshot
 
         if isCmdK {
             ModeAutomaton.onCmdK()
@@ -136,6 +143,9 @@ extension UIApplication {
 
         if isCmdK {
             ModeAutomaton.onCmdK()
+            if keepSnapshot {
+                editor.setSnapshotVisible(true)
+            }
         }
     }
 }

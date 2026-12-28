@@ -5,6 +5,7 @@
 //  Created by 许沂聪 on 2023/9/16.
 //
 
+// swiftlint:disable file_length
 import Foundation
 import Atomics
 
@@ -58,16 +59,42 @@ public class ActionDispatcher {
         }
     }
 
-    static private func conditioned(_ handler: @escaping (CGFloat, CGFloat) -> Void) -> (CGFloat, CGFloat) -> Void {
+    /// Mouse and scroll keys send relative deltas: a zero there is just a still sample, not a stick's centre
+    static private let relativeKeys: Set<String> = [KeyCodeNames.mouseMove, KeyCodeNames.scrollWheelScale,
+                                                    KeyCodeNames.scrollWheelDrag, KeyCodeNames.fakeMouse]
+
+    /// Only a tilt away from centre is gated: once a sample got through, the (0, 0) that ends it always does,
+    /// so a stick centred (or disconnected) after its detector left the screen still lets go. That exception
+    /// is only for `recentres`, a stick driving a joystick by its absolute position; relative handlers are
+    /// gated on every sample. Runs on the touch queue, like every direction handler.
+    static private func conditioned(_ handler: @escaping (CGFloat, CGFloat) -> Void,
+                                    recentres: Bool) -> (CGFloat, CGFloat) -> Void {
         guard let id = buildingCondition else { return handler }
+        guard recentres else {
+            return { deltaX, deltaY in
+                if ScreenDetection.shared.isDetected(id) {
+                    handler(deltaX, deltaY)
+                }
+            }
+        }
+        var tilted = false
         return { deltaX, deltaY in
-            if ScreenDetection.shared.isDetected(id) {
+            if deltaX == 0 && deltaY == 0 {
+                guard tilted else { return }
+                tilted = false
+                handler(deltaX, deltaY)
+            } else if ScreenDetection.shared.isDetected(id) {
+                tilted = true
                 handler(deltaX, deltaY)
             }
         }
     }
 
     static private func clear() {
+        // Presses already queued for the old keymap's drags and fake mouse mustn't start them after this
+        for case let action as RetirableAction in actions {
+            action.retire()
+        }
         invalidateActions()
         actions = []
         buildingCondition = nil
@@ -154,7 +181,9 @@ public class ActionDispatcher {
     static public func register(key: String,
                                 handler: @escaping (CGFloat, CGFloat) -> Void,
                                 priority: ActionDispatchPriority = .DEFAULT) {
-        var handler = conditioned(handler)
+        // A joystick (default priority) on a stick, not on the mouse, takes absolute positions
+        let recentres = priority == .DEFAULT && !relativeKeys.contains(key)
+        var handler = conditioned(handler, recentres: recentres)
         let existing = directionPadHandlers[priority.rawValue].first(where: { handler in
             handler.load(ordering: .relaxed).key == key
         })
@@ -257,9 +286,25 @@ public class ActionDispatcher {
     static public func rebuildKeepingHeldKeys() {
         let held = heldKeys
         build()
+        // Only while mapping is in use: other modes don't pass releases on, so what's held there may be stale
+        guard mode == .cameraRotate || mode == .arbitraryClick || mode == .textInput else { return }
         for key in held {
             _ = dispatchToKeymap(key: key, pressed: true)
         }
+        TouchscreenControllerEventAdapter.rebindSticks()
+    }
+
+    /// Mapping stopped seeing releases (pointer mode off, text input, the editor): nothing held now is
+    /// pressed again after a keymap change, except `keeping`, keys whose releases still arrive
+    static public func forgetHeldKeys(keeping: Set<String> = []) {
+        heldKeys.formIntersection(keeping)
+    }
+
+    /// Forgets a key whose release can't arrive any more (its controller disconnected), leaving touches
+    /// alone: it isn't pressed again after a keymap change, and a hold binding it started ends
+    static public func forgetHeldKey(_ key: String) {
+        heldKeys.remove(key)
+        KeymapBindings.shared.forgetHeldKey(key)
     }
 
     static public func dispatch(key: String, pressed: Bool) -> Bool {
@@ -293,19 +338,99 @@ public class ActionDispatcher {
         return mapped
     }
 
-    static public func dispatch(key: String, valueX: CGFloat, valueY: CGFloat) -> Bool {
+    /// What a controller stick's own dispatch may reach
+    public enum StickTarget {
+        case joystick
+        case camera
+    }
+
+    /// Call on the touch queue: runs the handler for `key` there at once, so it's ordered with what else
+    /// runs there, and only if it's of the kind asked for (a joystick has the default priority, a camera
+    /// another one). Returns whether it ran.
+    static public func dispatch(key: String, valueX: CGFloat, valueY: CGFloat, to target: StickTarget) -> Bool {
         for priority in 0..<priorityCount {
-            if let handler = directionPadHandlers[priority].first(where: { handler in
+            // Each slot is loaded once, so the handler that runs is the one whose key matched
+            guard let handler = directionPadHandlers[priority].lazy
+                .map({ $0.load(ordering: .acquiring) })
+                .first(where: { $0.key == key }) else { continue }
+            let isJoystick = priority == ActionDispatchPriority.DEFAULT.rawValue
+            guard isJoystick == (target == .joystick) else { return false }
+            handler.handle(valueX, valueY)
+            return true
+        }
+        return false
+    }
+}
+
+// Drags register while playing, outside the keymap build
+extension ActionDispatcher {
+    /// `start` travels with this event's values to the handler, which reads it as `scrollStart`
+    static public func dispatch(key: String, valueX: CGFloat, valueY: CGFloat, start: CGPoint? = nil) -> Bool {
+        for priority in 0..<priorityCount {
+            if let slot = directionPadHandlers[priority].first(where: { handler in
                 handler.load(ordering: .acquiring).key == key
             }) {
+                let matched = slot.load(ordering: .acquiring)
+                let draggable = priority == ActionDispatchPriority.DRAGGABLE.rawValue
                 PlayInput.touchQueue.async(qos: .userInteractive, execute: {
-                    handler.load(ordering: .relaxed).handle(valueX, valueY)
+                    // A keymap's handler gets only events meant for it: a rebuild meanwhile may have put
+                    // another in the slot, even for the same key, whose release would never come. Drags
+                    // hand the key over at run time, so a move goes to whichever drag holds it now.
+                    let current = slot.load(ordering: .acquiring)
+                    if current.key == key, draggable || current === matched {
+                        withScrollStart(start) { current.handle(valueX, valueY) }
+                    }
                 })
                 return true
             }
         }
         return false
     }
+
+    /// Where the scroll event whose handler is running now would start a drag (nil if the pointer is outside
+    /// the game). Touch queue only: set from the event itself around its handler, never shared between events.
+    static fileprivate(set) var scrollStart: CGPoint?
+
+    fileprivate static func withScrollStart(_ start: CGPoint?, _ body: () -> Void) {
+        scrollStart = start
+        body()
+        scrollStart = nil
+    }
+
+    /// A drag's mouse-move handler, registered while playing (on the touch queue): it only swaps the
+    /// atomic slot, never the collections a rebuild on main fills, so it can't race one. It takes the slot
+    /// already on `key`, else an empty one. Returns the token that removes exactly this handler, or nil.
+    static func registerDrag(key: String, handler: @escaping (CGFloat, CGFloat) -> Void) -> DragHandlerToken? {
+        let mine = AtomicHandler(key, handler)
+        let slots = directionPadHandlers[ActionDispatchPriority.DRAGGABLE.rawValue]
+        for sameKey in [true, false] {
+            for slot in slots {
+                let current = slot.load(ordering: .acquiring)
+                guard sameKey ? current.key == key : current.key.isEmpty else { continue }
+                if slot.compareExchange(expected: current, desired: mine, ordering: .acquiringAndReleasing).exchanged {
+                    return DragHandlerToken(handler: mine)
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Removes the handler `registerDrag` returned `token` for, only if it's still there: a newer drag's
+    /// handler, or a rebuild's, stays
+    static func unregisterDrag(_ token: DragHandlerToken) {
+        for slot in directionPadHandlers[ActionDispatchPriority.DRAGGABLE.rawValue] {
+            let removed = slot.compareExchange(expected: token.handler, desired: .EMPTY,
+                                               ordering: .acquiringAndReleasing).exchanged
+            if removed {
+                return
+            }
+        }
+    }
+}
+
+/// Identifies one drag handler registration, so removing it can't remove another
+struct DragHandlerToken {
+    fileprivate let handler: AtomicHandler
 }
 
 private final class AtomicHandler: AtomicReference {

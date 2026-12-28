@@ -6,6 +6,26 @@ struct KeyModelTransform: Codable {
     var size: CGFloat
     var xCoord: CGFloat
     var yCoord: CGFloat
+    /// The edge or centre the element keeps its distance to when the window's shape changes.
+    /// Missing means worked out from the position (see LayoutFit).
+    var horizontalAnchor: LayoutFit.Horizontal?
+    var verticalAnchor: LayoutFit.Vertical?
+}
+
+extension KeyModelTransform {
+    enum CodingKeys: String, CodingKey {
+        case size, xCoord, yCoord, horizontalAnchor, verticalAnchor
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        size = try container.decode(CGFloat.self, forKey: .size)
+        xCoord = try container.decode(CGFloat.self, forKey: .xCoord)
+        yCoord = try container.decode(CGFloat.self, forKey: .yCoord)
+        // An anchor this version doesn't know is worked out from the position instead
+        horizontalAnchor = try? container.decodeIfPresent(LayoutFit.Horizontal.self, forKey: .horizontalAnchor)
+        verticalAnchor = try? container.decodeIfPresent(LayoutFit.Vertical.self, forKey: .verticalAnchor)
+    }
 }
 
 protocol BaseElement: Codable {

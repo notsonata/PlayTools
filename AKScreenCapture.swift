@@ -25,13 +25,18 @@ final class AKScreenCapture {
         .appendingPathComponent("Capture", isDirectory: true)
     private static let timeout: TimeInterval = 2
 
+    /// How long to wait for PlayCover to answer before the game asks for permission itself
+    private static let answerWait: TimeInterval = 1.5
+
     private let center = DistributedNotificationCenter.default()
     private let pid = ProcessInfo.processInfo.processIdentifier
     /// PlayCover answered and has Screen Recording permission
     private(set) var playCoverCanCapture = false
-    /// PlayCover is running and answered, with or without permission
-    private(set) var playCoverAnswered = false
     private var lastPing = Date.distantPast
+    /// Waiting for PlayCover to answer a ping. Main thread only.
+    private var pings = PingWaiters()
+    /// The game asked macOS for its own permission once this session: never again
+    private var askedForOwnAccess = false
     private var requestCounter = 0
     private var pending: [Int: (Bool) -> Void] = [:]
 
@@ -41,10 +46,13 @@ final class AKScreenCapture {
 
     init() {
         center.addObserver(forName: AKScreenCapture.pongName, object: nil, queue: .main) { [weak self] note in
-            guard let self = self, let parts = AKScreenCapture.parts(note, count: 2),
-                  parts[0] == "\(self.pid)" else { return }
-            self.playCoverAnswered = true
-            self.playCoverCanCapture = parts[1] == "allowed"
+            guard let self = self, let text = note.object as? String,
+                  let answer = self.pings.answer(text, pid: self.pid) else { return }
+            // "allowed", "denied", or "unavailable" where PlayCover can't capture games at all
+            if let status = answer.status {
+                self.playCoverCanCapture = status == "allowed"
+            }
+            answer.waiter?(true)
         }
         center.addObserver(forName: AKScreenCapture.doneName, object: nil, queue: .main) { [weak self] note in
             guard let self = self, let parts = AKScreenCapture.parts(note, count: 3),
@@ -66,26 +74,66 @@ final class AKScreenCapture {
         return false
     }
 
-    /// Asks for permission: PlayCover's if it's running, so every game can use it, otherwise this game's
-    func requestAccess() {
-        if playCoverAnswered {
-            center.postNotificationName(AKScreenCapture.requestAccessName, object: "\(pid)", userInfo: nil,
-                                        deliverImmediately: true)
-            return
+    /// Asks for permission. PlayCover's setup screen asks when PlayCover answers, so every game can use
+    /// its permission. Only if PlayCover doesn't answer at all does the game ask macOS for its own, and
+    /// only once per session. Calls back on the main thread with true when PlayCover took the request,
+    /// or nothing could be asked: the caller then shows no hint of its own.
+    func requestAccess(completion: @escaping (Bool) -> Void) {
+        DispatchQueue.main.async {
+            // Capturing needs ScreenCaptureKit's macOS 14 API, so permission can't help before that
+            guard #available(macOS 14.0, *) else {
+                completion(true)
+                return
+            }
+            self.waitForPlayCover { answered in
+                if answered {
+                    self.center.postNotificationName(AKScreenCapture.requestAccessName, object: "\(self.pid)",
+                                                     userInfo: nil, deliverImmediately: true)
+                    completion(true)
+                    return
+                }
+                if !self.askedForOwnAccess {
+                    self.askedForOwnAccess = true
+                    self.askForOwnAccess()
+                }
+                completion(false)
+            }
         }
+    }
+
+    @available(macOS 14.0, *)
+    private func askForOwnAccess() {
         CGRequestScreenCaptureAccess()
         // Newer macOS versions show the prompt when ScreenCaptureKit is first used, so use it once too
-        if #available(macOS 14.0, *) {
-            Task {
-                _ = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            }
+        Task {
+            _ = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        }
+    }
+
+    /// Pings PlayCover and calls back on the main thread: true once it answers, false if it doesn't
+    /// within `answerWait`. Only an answer to this ping counts, not an older one. Main thread only.
+    private func waitForPlayCover(_ completion: @escaping (Bool) -> Void) {
+        let ping = pings.add(completion)
+        sendPing(ping)
+        DispatchQueue.main.asyncAfter(deadline: .now() + AKScreenCapture.answerWait) {
+            self.pings.timeOut(ping)?(false)
         }
     }
 
     /// Asks PlayCover whether it can capture. The answer arrives as a pong.
     func askPlayCover() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { self.askPlayCover() }
+            return
+        }
+        sendPing(pings.newPing())
+    }
+
+    /// "pid:ping", which PlayCover echoes in its answer. A PlayCover from before numbered pings
+    /// doesn't echo the number, so the game treats it as not answering and asks for its own permission.
+    private func sendPing(_ ping: Int) {
         lastPing = Date()
-        center.postNotificationName(AKScreenCapture.pingName, object: "\(pid)", userInfo: nil,
+        center.postNotificationName(AKScreenCapture.pingName, object: "\(pid):\(ping)", userInfo: nil,
                                     deliverImmediately: true)
     }
 
@@ -113,7 +161,9 @@ final class AKScreenCapture {
                         finish(image)
                     } else {
                         // PlayCover quit or lost permission: ask again for next time, and try directly now
+                        // Answers to pings sent before now can't undo this
                         self.playCoverCanCapture = false
+                        self.pings.captureFailed()
                         self.askPlayCover()
                         self.captureDirectly(windowID: windowID, width: width, height: height, completion: finish)
                     }
@@ -225,5 +275,51 @@ final class AKScreenCapture {
                           width: content.width * scaleX,
                           height: content.height * scaleY).integral
         return image.cropping(to: rect) ?? image
+    }
+}
+
+/// Matches PlayCover's answers ("pongs") to the pings they answer. Main thread only.
+/// A pong is "pid:ping:status" and answers only its own ping, so a late answer to an older ping
+/// can't vouch for PlayCover now. Pongs without a ping number, from a PlayCover from before numbered
+/// pings, are ignored. A status counts only if its ping is newer than the last status that counted,
+/// or than the last capture failure, so a late pong can't undo a newer answer.
+struct PingWaiters {
+    private var lastPing = 0
+    private var waiters: [Int: (Bool) -> Void] = [:]
+    /// The ping whose answer set the status last. Pings up to it are too old to change it.
+    private var lastApplied = 0
+
+    mutating func newPing() -> Int {
+        lastPing += 1
+        return lastPing
+    }
+
+    /// A new ping that `completion` waits on
+    mutating func add(_ completion: @escaping (Bool) -> Void) -> Int {
+        let ping = newPing()
+        waiters[ping] = completion
+        return ping
+    }
+
+    /// The waiter for `ping` if it's still waiting, now given up on
+    mutating func timeOut(_ ping: Int) -> ((Bool) -> Void)? {
+        waiters.removeValue(forKey: ping)
+    }
+
+    /// Capturing through PlayCover just failed: answers to pings sent before now are out of date
+    mutating func captureFailed() {
+        lastApplied = max(lastApplied, lastPing)
+    }
+
+    /// The pong's status, nil if it's too old to count, and the waiter it answers, or nil if it
+    /// isn't a numbered pong for this game
+    mutating func answer(_ text: String, pid: Int32) -> (status: String?, waiter: ((Bool) -> Void)?)? {
+        let parts = text.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 3, parts[0] == "\(pid)", let ping = Int(parts[1]), ping > 0, ping <= lastPing,
+              !parts[2].isEmpty else { return nil }
+        let waiter = waiters.removeValue(forKey: ping)
+        guard ping > lastApplied else { return (nil, waiter) }
+        lastApplied = ping
+        return (parts[2], waiter)
     }
 }

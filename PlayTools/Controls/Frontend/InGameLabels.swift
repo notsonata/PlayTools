@@ -40,9 +40,19 @@ final class InGameLabels {
 
     private var overlay: UIView?
     private var retries = 0
+    /// The detection status on screen, to redraw only when it changes
+    private var shownStatus: String?
 
     func hide() {
         overlay?.removeFromSuperview()
+        shownStatus = nil
+    }
+
+    /// After a detection poll: redraws if the detection status shown would read differently
+    func refreshStatusIfChanged() {
+        guard KeymapBindings.shared.showDetectionStatus || shownStatus != nil,
+              InGameLabels.detectionStatus() != shownStatus else { return }
+        refresh()
     }
 
     /// Shows the current keymap's labels, or hides them in the editor or when there are none
@@ -79,6 +89,7 @@ final class InGameLabels {
         if let status = status {
             InGameLabels.addStatus(status, to: overlay)
         }
+        shownStatus = status
         if overlay.superview !== window {
             overlay.removeFromSuperview()
             window.addSubview(overlay)
@@ -139,14 +150,30 @@ final class InGameLabels {
         return items
     }
 
-    /// "On screen: …" when trying detectors out, or nil when that's off
+    /// "On screen: …" with how alike each detector looked in the latest check, when trying
+    /// detectors out, or nil when that's off
     private static func detectionStatus() -> String? {
         guard KeymapBindings.shared.showDetectionStatus else { return nil }
         guard KeymapBindings.shared.detectionEnabled else { return "Screen detection is off" }
-        let names = KeymapBindings.shared.detectors
-            .filter { ScreenDetection.shared.isDetected($0.id) }
-            .map(\.name)
-        return names.isEmpty ? "On screen: nothing" : "On screen: " + names.joined(separator: ", ")
+        let detectors = KeymapBindings.shared.detectors
+        // The detector whose keymap is shown is marked with it
+        let names = detectors.filter { ScreenDetection.shared.isDetected($0.id) }.map { detector -> String in
+            guard detector.id == ScreenDetection.shared.keymapDetector, let name = detector.keymap else {
+                return detector.name
+            }
+            return "\(detector.name) → \(name)"
+        }
+        let onScreen = names.isEmpty ? "On screen: nothing" : "On screen: " + names.joined(separator: ", ")
+        let scores = ScreenDetection.shared.lastScores
+        let details = detectors.map { detector -> String in
+            guard let score = scores[detector.id] else { return "\(detector.name) –" }
+            var detail = "\(detector.name) \(score.matches ? "✓" : "✗") \(score.percent)%"
+            if let moved = score.movedBy {
+                detail += " (moved \(moved.dx), \(moved.dy) px)"
+            }
+            return detail
+        }
+        return details.isEmpty ? onScreen : onScreen + "  ·  " + details.joined(separator: "  ")
     }
 
     private static func addStatus(_ text: String, to view: UIView) {
@@ -157,7 +184,8 @@ final class InGameLabels {
         label.backgroundColor = UIColor.systemYellow.withAlphaComponent(0.9)
         label.layer.cornerRadius = 6
         label.layer.masksToBounds = true
-        let size = label.sizeThatFits(CGSize(width: view.bounds.width - 40, height: 40))
+        label.numberOfLines = 0
+        let size = label.sizeThatFits(CGSize(width: view.bounds.width - 40, height: 200))
         label.frame = CGRect(x: (view.bounds.width - size.width) / 2, y: 8, width: size.width, height: size.height + 6)
         view.addSubview(label)
     }
